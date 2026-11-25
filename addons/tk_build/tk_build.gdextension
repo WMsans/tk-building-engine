@@ -1,0 +1,13 @@
+[configuration]
+
+entry_symbol = "tk_build_library_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+
+linux.debug.x86_64 = "res://addons/tk_build/bin/libtk_build.linux.template_debug.x86_64.so"
+linux.release.x86_64 = "res://addons/tk_build/bin/libtk_build.linux.template_release.x86_64.so"
+linux.debug.arm64 = "res://addons/tk_build/bin/libtk_build.linux.template_debug.arm64.so"
+linux.release.arm64 = "res://addons/tk_build/bin/libtk_build.linux.template_release.arm64.so"
+macos.debug.arm64 = "res://addons/tk_build/bin/libtk_build.macos.template_debug.arm64.dylib"
+macos.release.arm64 = "res://addons/tk_build/bin/libtk_build.macos.template_release.arm64.dylib"

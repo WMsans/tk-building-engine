@@ -1,0 +1,20 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_plank"]
+albedo_color = Color(0.6, 0.42, 0.25, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_plank"]
+material = SubResource("StandardMaterial3D_plank")
+size = Vector3(3, 0.3, 0.6)
+
+[sub_resource type="BoxShape3D" id="Shape_plank"]
+size = Vector3(3, 0.3, 0.6)
+
+[node name="Plank" type="RigidBody3D"]
+mass = 10.8
+
+[node name="Mesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("Mesh_plank")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("Shape_plank")
