@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh — build the tk_build GDExtension (registers the UltraHand node).
+# build.sh — build the tk_build GDExtension (registers the BondServer node).
 #   ./build.sh            template_debug library (the one the editor loads)
 #   ./build.sh --release  also template_release
 #   ./build.sh -j N       job count (default: nproc)

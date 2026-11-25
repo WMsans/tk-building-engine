@@ -68,6 +68,8 @@ mesh = SubResource("BoxMesh_ground")
 [node name="Shape" type="CollisionShape3D" parent="Ground"]
 shape = SubResource("BoxShape3D_ground")
 
+[node name="Bonds" type="BondServer" parent="."]
+
 [node name="Parts" type="Node3D" parent="."]
 
 [node name="Plank0" parent="Parts" instance=ExtResource("plank")]
@@ -126,11 +128,13 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
 current = true
 fov = 80.0
 
-[node name="Hand" type="UltraHand" parent="Player" node_paths=PackedStringArray("glue", "build_parent")]
-camera_path = NodePath("../Camera3D")
+[node name="Hand" type="Node3D" parent="Player" node_paths=PackedStringArray("bonds", "camera", "glue", "build_parent")]
 script = ExtResource("hand")
+bonds = NodePath("../../Bonds")
+camera = NodePath("../Camera3D")
 glue = NodePath("../../Glue")
 build_parent = NodePath("../../Parts")
+crate = ExtResource("crate")
 
 [node name="Glue" type="MeshInstance3D" parent="."]
 mesh = SubResource("ImmediateMesh_glue")

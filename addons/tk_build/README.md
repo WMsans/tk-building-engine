@@ -1,33 +1,71 @@
 # tk_build — a TotK-style building system for any RigidBody3D
 
-GDExtension (godot-cpp, Godot 4.7). Registers one node, `UltraHand`. It works on plain `RigidBody3D`s:
-no custom body type and no setup on the bodies.
+Two pieces, both working on plain `RigidBody3D`s (no custom body type, no setup on the bodies):
+
+- **`UltraHand`** (`ultra_hand.gd`, GDScript): the hand. Grab, carry, rotate, glue with face/axis snapping, unglue, blueprints.
+- **`BondServer`** (`src/bond_server.cpp`, GDExtension): the physics shortcut that makes 1000-part builds cheap (`max_parts`, default 1000).
 
 ```
-./build.sh                     # clones godot-cpp on first run, builds bin/libtk_build.*.so
-godot --headless --path ../.. --script res://tests/test_ultra_hand.gd   # 15 physics checks
+./build.sh                                                                  # godot-cpp on first run
+godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 15 behaviour checks
+godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld   # or -- joints
 ```
-To try it, run the project: it opens `demo/main.tscn`.
 
-## API
+## The shortcut: weld, don't joint
+
+A glued build is supposed to be rigid. So the BondServer does not simulate it as N bodies and about 3N fixed
+joints. A solver can only approximate those joints, and long chains of them sag and jitter. Instead, each connected group of parts is **one `RigidBody3D` (an "Assembly")** that carries every part's
+collision shapes:
+
+- The parts' own bodies leave the physics space. Their nodes stay where they are in the tree, with their meshes and
+  scripts, and are moved to follow the assembly only when it moves. A sleeping build costs nothing.
+- Mass is the sum of the parts' masses and the centre of mass is their weighted average. Inertia comes from the
+  compound shape.
+- A hit on an assembly maps back to its part through `part_from_hit(collider, shape)`. The shape owners'
+  owner object *is* the part.
+- Unbonding dissolves the assembly and regroups what is still connected. Each piece keeps the velocity its
+  point had, so a spinning build that breaks flies apart correctly.
+- Assemblies are filled while **outside** the scene tree, so the engine builds the compound once per weld
+  instead of once per shape. `bond_all()` adds any number of bonds and welds each group once (union-find
+  for the cap).
+- The glue search does not query 1000 parts. It runs one box query over the whole build, ranks parts by
+  cached AABBs, then probes only the 4 nearest parts, plus a single test motion of the whole body.
+
+Measured on a 10×10×10 cube of crates with 2700 bonds (`tests/bench_1000.gd`, wall time per 60 Hz frame):
+
+| | welded (BondServer) | 1000 bodies + 2700 joints |
+|---|---|---|
+| build | **7 ms** | 144 ms |
+| drop + settle | **0.16 ms**/frame (max 1.5) | 2.35 ms/frame (max 7.4) |
+| carry + spin | **0.42 ms**/frame | 3.9 ms/frame, and the hand cannot lift it |
+| bend under load | 0 | 1 mm |
+| glue one more part on / shake it off | 2.3 ms / 1.7 ms | — |
+
+In the demo (`T` spawns the cube), the real renderer holds and spins the 1000-part cube at about 130 fps.
+
+**What a player could notice:**
+- Builds never flex or break under load. The joint version would bend slightly.
+- Inertia assumes uniform density across the build's shapes. A single heavy part spins the build slightly
+  wrong; the centre of mass is still right.
+- While welded, a part's own body is out of the simulation. Its `body_entered`, contact monitoring and
+  `linear_velocity` go quiet; read them from `body_of(part)` instead.
+
+## UltraHand
 
 | Call | TotK equivalent |
 |---|---|
-| `grab()` / `release()` | Ultrahand pick and drop: casts a ray from `camera_path` and holds the whole bonded assembly |
-| `rotate_held(axis, steps)` | 45° rotation steps around a camera-space axis |
-| `adjust_distance(d)` | push or pull, clamped to `near_distance`..`far_distance` |
-| `get_bond_candidate()` | the glue preview: `{part, other, from, to, normal}` |
-| `bond()` | glue: snaps the parts flush, squares them up, and adds a fixed `Generic6DOFJoint3D` |
-| `unbond()` | the "shake" that detaches the grabbed part |
-| `save_blueprint(body)` / `build_blueprint(bp, at, parent)` | Autobuild: parts become `PackedScene`s, plus their relative transforms and bonds |
-| `get_assembly(body)`, `get_bond_count()` | inspection |
+| `grab()` / `release()` | pick a body under the camera ray. Its whole welded build follows, level: yaw only, so looking up or down never tilts it |
+| `rotate_held(axis, steps)` | 45° steps (UP = world up, RIGHT = camera right) |
+| `adjust_distance(d)` | push / pull, within `near_distance`..`far_distance` |
+| `get_bond_candidate()` | the glue preview `{part, other, other_body, from, point, normal, travel}` |
+| `bond()` | snap flush and square, then weld |
+| `unbond()` | the shake: detach the grabbed part |
+| `save_blueprint(part)` / `build_blueprint(bp, at, parent)` | Autobuild. Parts are stored as packed scenes, with their layout and bond pairs |
 
-Per-body opt-outs (set the metadata to any value): `tk_no_grab` (AcceptUltraHand=false),
-`tk_no_bond` (IgnoreBondConnection), `tk_no_align` (IgnoreBondConnectAngleAlign).
-
-How the hand moves things: the held parts are driven by velocity toward their targets, and their gravity is
-turned off. They still collide with the world, and the joints between them carry no load. A part that gets
-stuck more than `cancel_distance` away from its target makes the hand let go.
+The hand drives one body (the part, or its assembly) by velocity, so held builds still collide. It lets go
+only when the grab point has been stuck more than `cancel_distance` from the hand for `cancel_time`, so a
+fast mouse flick doesn't drop a big build.
+Per-body opt-outs (metadata, any value): `tk_no_grab`, `tk_no_bond`, `tk_no_align`.
 
 ## What the analysis of the game found
 
@@ -36,7 +74,7 @@ IDA (LZ4 segments, relocations applied, base `0x7100000000`). The data comes fro
 
 **Ultrahand / Autobuild tuning struct.** The reflection visitor is `sub_7100BB5898`. It pairs each field name
 with a struct offset and a pointer into a float table at `0x7102D0A1D0`. Those floats are the shipped
-defaults, and this addon uses them. That they are defaults is an inference: they sit next to the reflection
+defaults, and `UltraHand` uses them. That they are defaults is an inference: they sit next to the reflection
 table and their values are plausible in-game.
 
 | Field | Value | Used here as |
@@ -60,9 +98,9 @@ UltraHandMotionSelfOnly, UltraHandNoMoveBlock, … The three opt-outs listed abo
 - 20 bond slots of 12 bytes each, recording the indices of the two bonded parts. In the shipped drafts they form a tree.
 - An AABB at the end.
 
-So a build is capped at 21 parts (`max_parts`), and the bonds are pairwise welds between parts. The game's
-sounds (`Constraint_Creak_Bond_*`) also suggest physics constraints rather than merged bodies. That is why
-each bond here is a joint.
+So TotK caps a build at 21 parts, and its bonds are pairwise between parts. This addon raises the cap to 1000
+(`BondServer.max_parts`). The game's sounds (`Constraint_Creak_Bond_*`) suggest TotK uses physics constraints;
+here the bond pairs are kept only as the graph that decides which parts are welded together.
 
 ## Not ported
 - Zonai devices (fans, wheels with motors) and Fuse.
@@ -70,4 +108,5 @@ each bond here is a joint.
 - Soft or rough bonds.
 - The hologram preview.
 
-Add them on top of `UltraHand` when a game needs them.
+Add them on top of `UltraHand` when a game needs them. Not handled: a welded part removed from the tree
+without being freed, and a BondServer freed while parts are still welded. In both cases the parts stay out of physics.

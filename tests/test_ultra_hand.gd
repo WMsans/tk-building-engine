@@ -33,9 +33,12 @@ func _initialize() -> void:
 	var a := box(Vector3(0, 0.5, 0), 6.0)  # slightly crooked: the bond should square it up
 	var b := box(Vector3(2.0, 0.5, 0))     # 1 m gap, inside bond_distance (3 m)
 	world.add_child(a); world.add_child(b)
+	var bonds := BondServer.new()
+	world.add_child(bonds)
 	var hand := UltraHand.new()
+	hand.bonds = bonds
+	hand.camera = cam
 	world.add_child(hand)
-	hand.camera_path = hand.get_path_to(cam)
 	await step(30)
 
 	print("grab / bond")
@@ -44,7 +47,7 @@ func _initialize() -> void:
 	var cand: Dictionary = hand.get_bond_candidate()
 	check(not cand.is_empty() and cand["other"] == b, "nearest body is the bond candidate (floor ignored)")
 	check(hand.bond(), "bond succeeds")
-	check(hand.get_bond_count() == 1 and hand.get_assembly(a).size() == 2, "assembly has both parts")
+	check(bonds.get_bond_count() == 1 and bonds.get_parts(a).size() == 2 and bonds.is_assembly(bonds.body_of(a)), "both parts welded into one body")
 	check(abs(a.global_position.distance_to(b.global_position) - 1.0) < 0.02, "parts are flush (%.3f m apart)" % a.global_position.distance_to(b.global_position))
 	var ang := a.global_basis.orthonormalized().get_rotation_quaternion().angle_to(b.global_basis.orthonormalized().get_rotation_quaternion())
 	check(rad_to_deg(ang) < 0.5, "crooked part snapped square (%.2f deg)" % rad_to_deg(ang))
@@ -58,14 +61,14 @@ func _initialize() -> void:
 	hand.release()
 	await step(180)
 	check(abs(a.global_position.distance_to(b.global_position) - 1.0) < 0.05, "bond holds after dropping")
-	check(b.gravity_scale == 1.0, "gravity restored on release")
+	check(bonds.body_of(a).gravity_scale == 1.0, "gravity restored on release")
 
 	print("blueprint (autobuild)")
 	var bp: Dictionary = hand.save_blueprint(a)
 	check(bp["parts"].size() == 2 and bp["bonds"].size() == 1, "blueprint has 2 parts, 1 bond")
 	var built: Array = hand.build_blueprint(bp, Transform3D(Basis(), Vector3(0, 3, -6)), world)
 	await step(120)
-	check(built.size() == 2 and hand.get_bond_count() == 2, "rebuilt with its bond")
+	check(built.size() == 2 and bonds.get_bond_count() == 2, "rebuilt with its bond")
 	check(abs(built[0].global_position.distance_to(built[1].global_position) - 1.0) < 0.05, "rebuilt parts keep their layout")
 
 	print("unbond")
@@ -73,8 +76,8 @@ func _initialize() -> void:
 	cam.look_at(built[0].global_position)
 	await step(1)
 	check(hand.grab(), "grab rebuilt part")
-	check(hand.unbond() == 1 and hand.get_bond_count() == 1, "unbond removes only that part's bond")
-	check(hand.get_assembly(hand.get_held()).size() == 1, "held part is alone again")
+	check(hand.unbond() == 1 and bonds.get_bond_count() == 1, "unbond removes only that part's bond")
+	check(bonds.get_parts(hand.get_held()).size() == 1 and bonds.body_of(hand.get_held()) == hand.get_held(), "held part is its own body again")
 	hand.release()
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)

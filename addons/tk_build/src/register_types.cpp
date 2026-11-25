@@ -1,4 +1,4 @@
-#include "ultra_hand.h"
+#include "bond_server.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/class_db.hpp>
@@ -7,7 +7,7 @@
 using namespace godot;
 
 static void initialize(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) GDREGISTER_CLASS(UltraHand);
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) GDREGISTER_CLASS(BondServer);
 }
 
 static void uninitialize(ModuleInitializationLevel) {}

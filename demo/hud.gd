@@ -14,7 +14,7 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	var held := hand.get_held()
 	status.text = "%d fps   bonds %d   %s\n%s%s" % [
-		Engine.get_frames_per_second(), hand.get_bond_count(),
-		"holding %s (%d parts)" % [held.name, hand.get_assembly(held).size()] if held else "hand empty",
-		"glue ready - press G\n" if held and not hand.get_bond_candidate().is_empty() else "",
+		Engine.get_frames_per_second(), hand.bonds.get_bond_count(),
+		"holding %s (%d parts)" % [held.name, hand.bonds.get_parts(held).size()] if held else "hand empty",
+		"glue ready - press G\n" if held and not hand.candidate.is_empty() else "",
 		hand.last_action]

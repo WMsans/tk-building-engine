@@ -1,0 +1,83 @@
+#pragma once
+// BondServer: welds bonded RigidBody3D parts into one compound body per connected group.
+//
+// The physics shortcut: a welded build is rigid by design, so instead of N bodies + ~3N fixed joints (which a
+// solver can only approximate, and which sag and jitter in long chains) each connected group is ONE RigidBody3D
+// ("Assembly") carrying every part's collision shapes. The parts' own bodies are taken out of the physics space
+// and their nodes are only moved to follow the assembly (only when it moved: sleeping builds cost nothing).
+// Unbonding dissolves the assembly and regroups the remaining connected components.
+//
+// Parts stay ordinary nodes: scripts, meshes and the scene tree are untouched. A ray/shape hit on an assembly
+// maps back to the part through part_from_hit().
+
+#include <godot_cpp/classes/node3d.hpp>
+#include <godot_cpp/classes/rigid_body3d.hpp>
+
+#include <unordered_map>
+#include <vector>
+
+namespace godot {
+
+class BondServer : public Node3D {
+	GDCLASS(BondServer, Node3D)
+
+public:
+	int max_parts = 1000;
+	void set_max_parts(int v) { max_parts = v; }
+	int get_max_parts() const { return max_parts; }
+
+	bool bond(RigidBody3D *p_a, RigidBody3D *p_b);
+	int bond_all(const Array &p_pairs); // [[a, b], ...]: many bonds, one weld per group
+	int unbond(RigidBody3D *p_part);
+	RigidBody3D *body_of(RigidBody3D *p_part) const;
+	RigidBody3D *part_from_hit(Object *p_collider, int p_shape) const;
+	bool is_assembly(Object *p_body) const;
+	TypedArray<RigidBody3D> get_parts(RigidBody3D *p_part_or_body) const;
+	Array get_bond_pairs(const TypedArray<RigidBody3D> &p_parts) const;
+	Transform3D get_part_transform(RigidBody3D *p_part) const;
+	int get_bond_count() const { return bond_count; }
+	Dictionary find_bond(RigidBody3D *p_body, float p_distance);
+
+	void _notification(int p_what);
+
+protected:
+	static void _bind_methods();
+
+private:
+	struct Part {
+		uint64_t assembly = 0;
+		Transform3D local; // in the assembly's frame
+		AABB aabb; // part-local, cached
+		bool aabb_ready = false;
+	};
+	struct Assembly {
+		std::vector<uint64_t> parts;
+		Transform3D synced;
+	};
+	struct Snap {
+		Transform3D world;
+		Vector3 lin, ang;
+		float mass = 1.0f;
+	};
+	std::unordered_map<uint64_t, Part> parts;
+	std::unordered_map<uint64_t, Assembly> assemblies;
+	std::unordered_map<uint64_t, std::vector<uint64_t>> adj;
+	int bond_count = 0;
+
+	std::vector<uint64_t> ids_of(RigidBody3D *p_body) const;
+	Transform3D xform_of(uint64_t p_part) const;
+	AABB world_aabb(uint64_t p_part);
+	Snap snap(uint64_t p_part) const;
+	void absorb(uint64_t p_asm, uint64_t p_part, const Transform3D &p_frame, const Transform3D &p_world);
+	uint64_t make_assembly(const std::vector<uint64_t> &p_ids, const std::unordered_map<uint64_t, Snap> &p_snaps);
+	void retire(uint64_t p_asm);
+	void flush_mass(uint64_t p_asm);
+	void regroup(const std::vector<uint64_t> &p_ids, const std::unordered_map<uint64_t, Snap> &p_snaps);
+	void reweld(const std::vector<uint64_t> &p_ids);
+	std::vector<uint64_t> component(uint64_t p_part) const;
+	bool add_edge(uint64_t p_a, uint64_t p_b);
+	void remove_edge(uint64_t p_a, uint64_t p_b);
+	void sync();
+};
+
+} // namespace godot
