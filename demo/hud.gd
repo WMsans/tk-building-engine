@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Key bindings (from BuildHand.KEYS), the hand's state, and the crosshair. `hand` is set in the scene.
+## Key bindings (BuildHand.HELP, keys read from the InputMap), the hand's state, and the crosshair. `hand` is set in the scene.
 
 @export var hand: BuildHand
 
@@ -8,7 +8,16 @@ extends CanvasLayer
 
 
 func _ready() -> void:
-	keys.text = "\n".join(BuildHand.KEYS.map(func(k: Array) -> String: return "%-7s %s" % k))
+	keys.text = "\n".join(BuildHand.HELP.map(func(h: Array) -> String: return "%-16s %s" % [_keys(h[0]), h[1]]))
+
+
+## The keys bound to `actions` in the InputMap, e.g. "W/A/S/D" or "Wheel Up/Wheel Down".
+static func _keys(actions: Array) -> String:
+	var names := []
+	for a: StringName in actions:
+		var ev := InputMap.action_get_events(a)
+		names.append(ev[0].as_text().replace(" - Physical", "").replace(" (Physical)", "").replace("Mouse ", "").replace("Left Button", "LMB") if ev else "-")
+	return "/".join(names)
 
 
 func _process(_dt: float) -> void:
