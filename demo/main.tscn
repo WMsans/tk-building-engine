@@ -1,0 +1,172 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo/player.gd" id="player"]
+[ext_resource type="Script" path="res://demo/build_hand.gd" id="hand"]
+[ext_resource type="Script" path="res://demo/hud.gd" id="hud"]
+[ext_resource type="PackedScene" path="res://demo/plank.tscn" id="plank"]
+[ext_resource type="PackedScene" path="res://demo/crate.tscn" id="crate"]
+[ext_resource type="PackedScene" path="res://demo/wheel.tscn" id="wheel"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_top_color = Color(0.16, 0.36, 0.78, 1)
+sky_horizon_color = Color(0.72, 0.82, 0.92, 1)
+ground_bottom_color = Color(0.55, 0.66, 0.78, 1)
+ground_horizon_color = Color(0.72, 0.82, 0.92, 1)
+
+[sub_resource type="Sky" id="Sky_demo"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_demo"]
+background_mode = 2
+sky = SubResource("Sky_demo")
+ambient_light_source = 3
+tonemap_mode = 4
+ssao_enabled = true
+glow_enabled = true
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ground"]
+albedo_color = Color(0.35, 0.5, 0.3, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+material = SubResource("StandardMaterial3D_ground")
+size = Vector3(200, 1, 200)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(200, 1, 200)
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.4
+height = 1.7
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_glue"]
+shading_mode = 0
+albedo_color = Color(0.4, 1, 0.5, 1)
+no_depth_test = true
+
+[sub_resource type="ImmediateMesh" id="ImmediateMesh_glue"]
+
+[sub_resource type="SystemFont" id="SystemFont_mono"]
+font_names = PackedStringArray("monospace")
+
+[node name="Main" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_demo")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8191522, 0.38379726, -0.42625028, 0, 0.743145, 0.6691304, 0.5735762, -0.5481196, 0.60874885, 0, 0, 0)
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 1.3
+shadow_enabled = true
+
+[node name="Ground" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="Mesh" type="MeshInstance3D" parent="Ground"]
+mesh = SubResource("BoxMesh_ground")
+
+[node name="Shape" type="CollisionShape3D" parent="Ground"]
+shape = SubResource("BoxShape3D_ground")
+
+[node name="Parts" type="Node3D" parent="."]
+
+[node name="Plank0" parent="Parts" instance=ExtResource("plank")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9, 0.15, -6)
+
+[node name="Plank1" parent="Parts" instance=ExtResource("plank")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.4, 0.15, -6)
+
+[node name="Plank2" parent="Parts" instance=ExtResource("plank")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.8, 0.15, -6)
+
+[node name="Plank3" parent="Parts" instance=ExtResource("plank")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.8, 0.15, -6)
+
+[node name="Plank4" parent="Parts" instance=ExtResource("plank")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.4, 0.15, -6)
+
+[node name="Plank5" parent="Parts" instance=ExtResource("plank")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 0.15, -6)
+
+[node name="Crate0" parent="Parts" instance=ExtResource("crate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.0, 0.5, -10)
+
+[node name="Crate1" parent="Parts" instance=ExtResource("crate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.5, -10)
+
+[node name="Crate2" parent="Parts" instance=ExtResource("crate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0, 0.5, -10)
+
+[node name="Crate3" parent="Parts" instance=ExtResource("crate")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0.5, -10)
+
+[node name="Wheel0" parent="Parts" instance=ExtResource("wheel")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.0, 0.5, -13)
+
+[node name="Wheel1" parent="Parts" instance=ExtResource("wheel")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 0.5, -13)
+
+[node name="Wheel2" parent="Parts" instance=ExtResource("wheel")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.0, 0.5, -13)
+
+[node name="Wheel3" parent="Parts" instance=ExtResource("wheel")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0.5, -13)
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 4)
+floor_max_angle = 0.872665
+floor_snap_length = 0.35
+script = ExtResource("player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Camera3D" type="Camera3D" parent="Player"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
+current = true
+fov = 80.0
+
+[node name="Hand" type="UltraHand" parent="Player" node_paths=PackedStringArray("glue", "build_parent")]
+camera_path = NodePath("../Camera3D")
+script = ExtResource("hand")
+glue = NodePath("../../Glue")
+build_parent = NodePath("../../Parts")
+
+[node name="Glue" type="MeshInstance3D" parent="."]
+mesh = SubResource("ImmediateMesh_glue")
+material_override = SubResource("StandardMaterial3D_glue")
+
+[node name="HUD" type="CanvasLayer" parent="." node_paths=PackedStringArray("hand")]
+script = ExtResource("hud")
+hand = NodePath("../Player/Hand")
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 12.0
+offset_top = 8.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+
+[node name="Keys" type="Label" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = -12.0
+offset_bottom = -12.0
+grow_vertical = 0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_fonts/font = SubResource("SystemFont_mono")
+theme_override_font_sizes/font_size = 14
+
+[node name="Crosshair" type="Label" parent="HUD"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+text = "+"
+horizontal_alignment = 1
+vertical_alignment = 1
