@@ -107,8 +107,8 @@ use it, so they keep meaning what they mean today.
 
 Budget: `max_parts` caps total parts (unchanged). New `max_islands` (default 32, confirmed) caps simultaneously simulated
 bodies per build. `bond_all` predicts island count with the same union-find (rigid edges merge islands, hub edges
-never do, hubs with at least one joint add one) and refuses the bonds that would exceed it. 1000 parts with 32
-hubs = at most 33 bodies.
+never do, hubs with at least one joint add one) and refuses the bonds that would exceed it. 1000 parts with 31
+hubs = 32 bodies, the cap.
 
 ## Three kinds of device, three code paths
 
