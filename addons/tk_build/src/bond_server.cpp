@@ -292,8 +292,12 @@ void BondServer::make_joints(uint64_t p_hub) {
 			j->set_param(HingeJoint3D::PARAM_LIMIT_LOWER, p.limit_lower);
 			j->set_param(HingeJoint3D::PARAM_LIMIT_UPPER, p.limit_upper);
 		}
+		// The engine's own joint exclusion would add a second, unrecorded pair; the record below is the receipt.
+		j->set_exclude_nodes_from_collision(false);
 		j->set_param(HingeJoint3D::PARAM_MOTOR_MAX_IMPULSE, p.motor_force);
 		j->set_global_transform(frame);
+		body->add_collision_exception_with(hub);
+		hub->add_collision_exception_with(body);
 		joints[p_hub].push_back({ island, j });
 	}
 }
@@ -302,7 +306,15 @@ void BondServer::make_joints(uint64_t p_hub) {
 void BondServer::drop_joints(uint64_t p_hub) {
 	auto it = joints.find(p_hub);
 	if (it == joints.end()) return;
+	RigidBody3D *hub = rb(p_hub);
 	for (const JointRec &r : it->second) {
+		RigidBody3D *island = rb(r.island);
+		// Only the pair make_joints() added: the record is the receipt. A body that is already gone took its
+		// own list with it, so there is nothing left to unhook on that side.
+		if (hub && island) {
+			hub->remove_collision_exception_with(island);
+			island->remove_collision_exception_with(hub);
+		}
 		if (!r.joint) continue;
 		remove_child(r.joint);
 		memdelete(r.joint);
@@ -311,12 +323,18 @@ void BondServer::drop_joints(uint64_t p_hub) {
 }
 
 void BondServer::drop_joints_to(uint64_t p_island) {
+	RigidBody3D *island = rb(p_island);
 	for (auto it = joints.begin(); it != joints.end();) {
 		std::vector<JointRec> &recs = it->second;
 		for (size_t i = 0; i < recs.size();) {
 			if (recs[i].island != p_island) {
 				i++;
 				continue;
+			}
+			RigidBody3D *hub = rb(it->first);
+			if (hub && island) {
+				hub->remove_collision_exception_with(island);
+				island->remove_collision_exception_with(hub);
 			}
 			if (recs[i].joint) {
 				remove_child(recs[i].joint);

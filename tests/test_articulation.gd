@@ -149,5 +149,21 @@ func _initialize() -> void:
 	check(bonds.body_of(g1) == g1 and bonds.body_of(g2) == g2, "both hubs keep their own body")
 	check(bonds.get_joint_count() == before_hubs, "the refused pair adds no joint")
 
+	print("flush against the island")
+	var w5 := hub(Vector3(3.5, 0.5, 20))
+	world.add_child(w5)
+	var c5 := box(Vector3(3.0, 0.5, 20)) # 0.5 m apart: the faces touch
+	world.add_child(c5)
+	await step(2)
+	bonds.bond(w5, c5)
+	check(bonds.body_of(c5).get_collision_exceptions().has(w5), "the island ignores the hub")
+	check(w5.get_collision_exceptions().has(bonds.body_of(c5)), "the hub ignores the island")
+
+	print("unbonding drops the exceptions")
+	var isl5 := bonds.body_of(c5)
+	check(bonds.unbond(w5) == 1, "the flush bond unbonds")
+	check(not isl5.get_collision_exceptions().has(w5), "the island no longer ignores the hub")
+	check(not w5.get_collision_exceptions().has(isl5), "the hub no longer ignores the island")
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
