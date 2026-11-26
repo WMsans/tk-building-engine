@@ -35,6 +35,7 @@ public:
 	int bond_all(const Array &p_pairs); // [[a, b], ...]: many bonds, one weld per group
 	int unbond(RigidBody3D *p_part);
 	RigidBody3D *body_of(RigidBody3D *p_part) const;
+	RigidBody3D *lead_body(RigidBody3D *p_part) const; // the build's biggest island: what the hand carries
 	RigidBody3D *part_from_hit(Object *p_collider, int p_shape) const;
 	bool is_assembly(Object *p_body) const;
 	TypedArray<RigidBody3D> get_parts(RigidBody3D *p_part_or_body) const;
@@ -98,6 +99,7 @@ private:
 	void drop_joints_to(uint64_t p_island); // called from retire()
 	bool rigid_edge(uint64_t p_a, uint64_t p_b) const; // edge exists and neither end is a hub
 	std::vector<uint64_t> component(uint64_t p_part) const;
+	std::vector<uint64_t> build_of(uint64_t p_part) const; // the whole build: every part reachable over bonds and joints
 	bool add_edge(uint64_t p_a, uint64_t p_b);
 	void remove_edge(uint64_t p_a, uint64_t p_b);
 	void sync();

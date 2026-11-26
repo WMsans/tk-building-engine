@@ -376,14 +376,52 @@ std::vector<uint64_t> BondServer::component(uint64_t p_part) const {
 	return comp;
 }
 
+// Every part reachable from `p_part` over all bonds, across hubs and their joints. An island id (a body the
+// server made) is accepted too and resolved to its parts, so get_parts(body_of(part)) keeps working.
+std::vector<uint64_t> BondServer::build_of(uint64_t p_part) const {
+	std::vector<uint64_t> out;
+	auto a = assemblies.find(p_part);
+	if (a != assemblies.end()) {
+		for (uint64_t id : a->second.parts) out.push_back(id);
+	} else {
+		out.push_back(p_part);
+	}
+	std::unordered_set<uint64_t> in(out.begin(), out.end());
+	for (size_t i = 0; i < out.size(); i++) {
+		auto it = adj.find(out[i]);
+		if (it == adj.end()) continue;
+		for (uint64_t n : it->second)
+			if (in.insert(n).second) out.push_back(n);
+	}
+	return out;
+}
+
+// The build's biggest island: a hub is light, so the hand carries the welded mass it hangs off. Ties go to the
+// lowest instance id.
+RigidBody3D *BondServer::lead_body(RigidBody3D *p_part) const {
+	if (!p_part) return nullptr;
+	std::unordered_map<uint64_t, size_t> count;
+	for (uint64_t id : build_of(p_part->get_instance_id())) {
+		auto p = parts.find(id);
+		count[p != parts.end() && p->second.assembly ? p->second.assembly : id]++;
+	}
+	uint64_t best = 0;
+	size_t most = 0;
+	for (const auto &kv : count)
+		if (kv.second > most || (kv.second == most && kv.first < best)) {
+			best = kv.first;
+			most = kv.second;
+	}
+	return best ? rb(best) : p_part;
+}
+
 // Bodies in the build `p_part_or_body` belongs to: one per welded island, one per hub (a hub keeps its own
-// body). shortcut: the build is walked over bonds only; Task 6's build-wide get_parts should back this once
-// joints are part of the walk.
+// body).
 int BondServer::get_island_count(RigidBody3D *p_part_or_body) const {
 	std::vector<uint64_t> ids = ids_of(p_part_or_body);
 	if (ids.empty()) return 0;
 	std::unordered_set<uint64_t> islands;
-	for (uint64_t id : component(ids[0])) {
+	for (uint64_t id : build_of(ids[0])) {
 		auto p = parts.find(id);
 		islands.insert(p != parts.end() && p->second.assembly ? p->second.assembly : id);
 	}
@@ -475,7 +513,7 @@ int BondServer::unbond(RigidBody3D *p_part) {
 	uint64_t id = p_part->get_instance_id();
 	auto it = adj.find(id);
 	if (it == adj.end() || it->second.empty()) return 0;
-	std::vector<uint64_t> group = ids_of(p_part);
+	std::vector<uint64_t> group = build_of(id); // the build: joints and islands around the part are rebuilt too
 	std::vector<uint64_t> nbrs = it->second;
 	for (uint64_t o : nbrs) remove_edge(id, o);
 	reweld(group); // regroup() rebuilds the joints of every hub next to the rewelded parts
@@ -497,7 +535,7 @@ RigidBody3D *BondServer::part_from_hit(Object *p_collider, int p_shape) const {
 
 TypedArray<RigidBody3D> BondServer::get_parts(RigidBody3D *p_part_or_body) const {
 	TypedArray<RigidBody3D> out;
-	for (uint64_t id : ids_of(p_part_or_body))
+	for (uint64_t id : build_of(p_part_or_body ? p_part_or_body->get_instance_id() : 0))
 		if (RigidBody3D *b = rb(id)) out.push_back(b);
 	return out;
 }
@@ -664,6 +702,7 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("bond_all", "pairs"), &BondServer::bond_all);
 	ClassDB::bind_method(D_METHOD("unbond", "part"), &BondServer::unbond);
 	ClassDB::bind_method(D_METHOD("body_of", "part"), &BondServer::body_of);
+	ClassDB::bind_method(D_METHOD("lead_body", "part"), &BondServer::lead_body);
 	ClassDB::bind_method(D_METHOD("part_from_hit", "collider", "shape"), &BondServer::part_from_hit);
 	ClassDB::bind_method(D_METHOD("is_assembly", "body"), &BondServer::is_assembly);
 	ClassDB::bind_method(D_METHOD("get_parts", "part_or_body"), &BondServer::get_parts);

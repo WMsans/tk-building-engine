@@ -194,5 +194,35 @@ func _initialize() -> void:
 	check(bonds.get_island_count(s1) == 2 and bonds.get_bond_count() == bonds_before + 2, "the build is left exactly as it was")
 	bonds.max_islands = saved
 
+	print("a build across a joint")
+	var k1 := box(Vector3(0, 0.5, 60)) # clear of the earlier blocks: z=40 already holds n1/n2/h4
+	var k2 := box(Vector3(1, 0.5, 60))
+	var k3 := box(Vector3(2, 0.5, 60))
+	var kw := hub(Vector3(3, 0.5, 60))
+	for n in [k1, k2, k3, kw]: world.add_child(n)
+	await step(2)
+	bonds.bond_all([[k1, k2], [k2, k3], [k3, kw]])
+	check(bonds.get_parts(kw).size() == 4, "get_parts on a hub reports the whole build")
+	check(bonds.get_parts(k1).size() == 4, "and from a welded part too")
+	check(bonds.lead_body(kw) == bonds.body_of(k1), "lead_body is the biggest island")
+	check(bonds.lead_body(k1) == bonds.body_of(k1), "lead_body of a welded part is its own island")
+
+	print("the hand lifts the build by the hub")
+	var cam := Camera3D.new()
+	world.add_child(cam)
+	cam.global_position = kw.global_position + Vector3(0, 0, 3)
+	cam.look_at(kw.global_position)
+	var hand := UltraHand.new()
+	hand.bonds = bonds
+	hand.camera = cam
+	world.add_child(hand)
+	await step(2)
+	check(hand.grab() and hand.get_held() == kw, "the ray grabs the hub")
+	check(hand.body == bonds.body_of(k1), "the hand drives the big island, not the hub")
+	cam.global_position += Vector3(0, 4, 0)
+	await step(60)
+	check(kw.global_position.y > 3.5 and k1.global_position.y > 3.5, "hub and build both come up")
+	hand.release()
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

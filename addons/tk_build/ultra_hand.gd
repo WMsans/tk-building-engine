@@ -146,7 +146,7 @@ func _physics_process(dt: float) -> void:
 	if not is_instance_valid(part):
 		release()
 		return
-	if bonds.body_of(part) != body: # welded or split by someone else
+	if bonds.lead_body(part) != body: # welded or split by someone else
 		_unhold()
 		_hold()
 	var frame := _frame()
@@ -181,7 +181,7 @@ func _frame() -> Transform3D:
 
 
 func _hold() -> void:
-	body = bonds.body_of(part)
+	body = bonds.lead_body(part) # the build's biggest island: grabbing a wheel lifts the car
 	_gravity = body.gravity_scale
 	body.gravity_scale = 0.0
 	hold_rel = _frame().affine_inverse() * body.global_transform
