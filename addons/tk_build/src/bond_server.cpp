@@ -423,17 +423,19 @@ RigidBody3D *BondServer::lead_body(RigidBody3D *p_part) const {
 	return best ? rb(best) : p_part;
 }
 
-// Bodies in the build `p_part_or_body` belongs to: one per welded island, one per hub (a hub keeps its own
-// body).
-int BondServer::get_island_count(RigidBody3D *p_part_or_body) const {
-	std::vector<uint64_t> ids = ids_of(p_part_or_body);
-	if (ids.empty()) return 0;
+// Simulated bodies in a build, given its parts: one per welded island, one per hub (a hub keeps its own body).
+int BondServer::islands_of(const std::vector<uint64_t> &p_build) const {
 	std::unordered_set<uint64_t> islands;
-	for (uint64_t id : build_of(ids[0])) {
+	for (uint64_t id : p_build) {
 		auto p = parts.find(id);
 		islands.insert(p != parts.end() && p->second.assembly ? p->second.assembly : id);
 	}
 	return (int)islands.size();
+}
+
+int BondServer::get_island_count(RigidBody3D *p_part_or_body) const {
+	std::vector<uint64_t> ids = ids_of(p_part_or_body);
+	return ids.empty() ? 0 : islands_of(build_of(ids[0]));
 }
 
 bool BondServer::add_edge(uint64_t p_a, uint64_t p_b) {
@@ -507,12 +509,19 @@ int BondServer::bond_all(const Array &p_pairs) {
 			for (uint64_t id : component(t))
 				if (in.insert(id).second) ids.push_back(id);
 	reweld(ids);
-	for (uint64_t t : touched)
-		if (get_island_count(rb(t)) > max_islands) { // a refusal is a normal outcome: undo the batch, log nothing
+	// The island count belongs to the whole build, and touched holds two entries per bond: count each build once
+	// and answer every later part of it from the parts the one walk found.
+	std::unordered_set<uint64_t> counted;
+	for (uint64_t t : touched) {
+		if (counted.count(t)) continue; // this build has been counted already
+		std::vector<uint64_t> build = build_of(t);
+		if (islands_of(build) > max_islands) { // a refusal is a normal outcome: undo the batch, log nothing
 			for (auto [x, y] : added_edges) remove_edge(x, y);
 			reweld(ids);
 			return 0;
 		}
+		counted.insert(build.begin(), build.end());
+	}
 	return added;
 }
 

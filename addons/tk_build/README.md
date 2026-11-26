@@ -41,25 +41,27 @@ Measured on a 10×10×10 cube of crates with 2700 bonds (`tests/bench_1000.gd`, 
 
 | | welded (BondServer) | welded + 4 hinged wheels | 1000 bodies + 2700 joints |
 |---|---|---|---|
-| build | **1240 ms** | 1256 ms | 168 ms |
-| drop + settle | **0.13 ms**/frame (max 0.8) | 0.37 ms/frame (max 1.5) | 2.42 ms/frame (max 6.7) |
-| carry + spin | **0.73 ms**/frame | 0.77 ms/frame | 3.6 ms/frame, and the hand cannot lift it |
+| build | **8.6 ms** | 23 ms | 168 ms |
+| drop + settle | **0.17 ms**/frame (max 1.4) | 0.46 ms/frame (max 2.4) | 2.42 ms/frame (max 6.7) |
+| carry + spin | **0.60 ms**/frame | 0.54 ms/frame | 3.6 ms/frame, and the hand cannot lift it |
 | bend under load | 0 | 0 | 1 mm |
-| glue one more part on / shake it off | 3.2 ms / 2.6 ms | 3.0 ms / 2.6 ms | — |
+| glue one more part on / shake it off | 3.5 ms / 2.7 ms | 3.5 ms / 2.6 ms | — |
 
-Four hinged wheels on that build are five islands and four joints: +0.24 ms/frame settling, +0.04 carrying.
+Four hinged wheels on that build are five islands and four joints: +0.29 ms/frame settling (the motors keep the
+build awake after it lands), and carrying is within noise.
 All three columns were measured back to back in one session; the machine moves these by about 10% run to run.
 
-Read the numbers against the library before articulated islands, on the same machine: 6.5 ms to build the cube,
-0.13 ms/frame settling, 0.44 ms/frame carrying. Two things got dearer, and neither is the joints:
+Read these against the library before articulated islands, on the same machine: 6.5 ms to build the cube,
+0.13 ms/frame settling, 0.44 ms/frame carrying. Welding 1000 parts is now the faster way to *build* them
+(8.6 ms against 168 ms for 2700 joints) and still the faster way to *run* them.
 
-- `bond_all` asks `get_island_count` once per touched part — 5400 times for 2700 bonds — and every answer walks
-  the whole build. 6 ms of welding, 1240 ms of island counting.
-- `UltraHand` asks `lead_body` once per physics frame, which walks the build too: 0.44 → 0.73 ms/frame on a
-  1000-part build.
+Two costs had to be fixed to get here, both visible only at 1000 parts:
 
-So on this machine making 2700 joints is the faster way to *build* 1000 parts, and welding is still the faster way
-to *run* them.
+- `bond_all` used to ask `get_island_count` once per touched part — 5400 times for 2700 bonds — and every answer
+  walked the whole build: 6 ms of welding, 1240 ms of island counting. It now counts each build once and answers
+  the rest of that build's parts from the one walk.
+- `UltraHand` used to ask `lead_body` once per physics frame, which walks the build too. It caches the held part's
+  own island at hold time and re-holds when `body_of(part)` moves, so a carried build costs a hash lookup a frame.
 
 In the demo (`T` spawns the cube), the real renderer holds and spins the 1000-part cube at about 130 fps.
 

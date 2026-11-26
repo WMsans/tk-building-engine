@@ -22,6 +22,7 @@ extends Node3D
 
 var part: RigidBody3D ## the grabbed part
 var body: RigidBody3D ## the body simulating it: the part itself, or its welded assembly
+var held_island: RigidBody3D ## the part's own island when the hold began: it changing means someone welded or split
 var hold_rel: Transform3D ## body relative to the hold frame
 var hold_distance := 5.0
 var _gravity := 1.0
@@ -146,7 +147,7 @@ func _physics_process(dt: float) -> void:
 	if not is_instance_valid(part):
 		release()
 		return
-	if bonds.lead_body(part) != body: # welded or split by someone else
+	if bonds.body_of(part) != held_island: # welded or split by someone else: an island change, not a build walk
 		_unhold()
 		_hold()
 	var frame := _frame()
@@ -182,6 +183,7 @@ func _frame() -> Transform3D:
 
 func _hold() -> void:
 	body = bonds.lead_body(part) # the build's biggest island: grabbing a wheel lifts the car
+	held_island = bonds.body_of(part)
 	_gravity = body.gravity_scale
 	body.gravity_scale = 0.0
 	hold_rel = _frame().affine_inverse() * body.global_transform
@@ -192,6 +194,7 @@ func _unhold() -> void:
 	if is_instance_valid(body):
 		body.gravity_scale = _gravity
 	body = null
+	held_island = null
 
 
 ## Rotate the held body about the contact part's origin when within `limit` degrees; keep it only if the

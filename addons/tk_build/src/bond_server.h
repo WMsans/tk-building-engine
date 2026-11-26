@@ -102,6 +102,7 @@ private:
 	bool rigid_edge(uint64_t p_a, uint64_t p_b) const; // edge exists and neither end is a hub
 	std::vector<uint64_t> component(uint64_t p_part) const;
 	std::vector<uint64_t> build_of(uint64_t p_part) const; // the whole build: every part reachable over bonds and joints
+	int islands_of(const std::vector<uint64_t> &p_build) const; // simulated bodies in a build: islands and hubs
 	bool add_edge(uint64_t p_a, uint64_t p_b);
 	void remove_edge(uint64_t p_a, uint64_t p_b);
 	void sync();
