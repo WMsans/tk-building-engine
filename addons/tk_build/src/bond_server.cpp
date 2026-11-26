@@ -526,6 +526,16 @@ RigidBody3D *BondServer::body_of(RigidBody3D *p_part) const {
 	return p != parts.end() && p->second.assembly ? rb(p->second.assembly) : p_part;
 }
 
+// A force at a part's origin, on the body that simulates it (its island, or itself if it is a hub).
+void BondServer::apply_at_part(RigidBody3D *p_body, RigidBody3D *p_part, const Vector3 &p_force) {
+	ERR_FAIL_NULL(p_part);
+	RigidBody3D *b = p_body ? p_body : body_of(p_part);
+	ERR_FAIL_NULL(b);
+	Vector3 at = xform_of(p_part->get_instance_id()).origin;
+	// Godot's position is an offset from the body's origin in global coordinates, so the world point is origin + offset.
+	b->apply_force(p_force, at - b->get_global_transform().origin);
+}
+
 RigidBody3D *BondServer::part_from_hit(Object *p_collider, int p_shape) const {
 	RigidBody3D *c = Object::cast_to<RigidBody3D>(p_collider);
 	if (!c || !is_assembly(c)) return c;
@@ -702,6 +712,7 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("bond_all", "pairs"), &BondServer::bond_all);
 	ClassDB::bind_method(D_METHOD("unbond", "part"), &BondServer::unbond);
 	ClassDB::bind_method(D_METHOD("body_of", "part"), &BondServer::body_of);
+	ClassDB::bind_method(D_METHOD("apply_at_part", "body", "part", "force"), &BondServer::apply_at_part);
 	ClassDB::bind_method(D_METHOD("lead_body", "part"), &BondServer::lead_body);
 	ClassDB::bind_method(D_METHOD("part_from_hit", "collider", "shape"), &BondServer::part_from_hit);
 	ClassDB::bind_method(D_METHOD("is_assembly", "body"), &BondServer::is_assembly);

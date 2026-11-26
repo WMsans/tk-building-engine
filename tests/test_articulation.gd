@@ -224,5 +224,32 @@ func _initialize() -> void:
 	check(kw.global_position.y > 3.5 and k1.global_position.y > 3.5, "hub and build both come up")
 	hand.release()
 
+	print("force at a part's anchor")
+	var f1 := box(Vector3(0, 4, 50))
+	var f2 := box(Vector3(2, 4, 50))
+	for n in [f1, f2]: world.add_child(n)
+	await step(30) # still in the air: the weld takes both
+	bonds.bond(f1, f2)
+	var island := bonds.body_of(f1)
+	island.sleeping = false
+	var spin := island.angular_velocity.length()
+	for i in 10:
+		bonds.apply_at_part(island, f2, Vector3(0, -50, 0)) # off centre: should torque it
+		await physics_frame
+	check(island.angular_velocity.length() > spin + 0.2, "a force at one end spins the island (%.2f rad/s)" % island.angular_velocity.length())
+
+	var t1 := box(Vector3(0, 4, 60))
+	var t2 := box(Vector3(2, 4, 60))
+	for n in [t1, t2]: world.add_child(n)
+	await step(90) # let them land and settle: the check compares against the pre-force velocity
+	bonds.bond(t1, t2)
+	var island2 := bonds.body_of(t1)
+	island2.sleeping = false
+	var before_move := island2.linear_velocity.length()
+	for i in 10:
+		bonds.apply_at_part(null, t1, Vector3(0, 0, 50)) # null body: resolved by body_of
+		await physics_frame
+	check(island2.linear_velocity.z > before_move + 0.1, "a force with no body given moves the island (%.2f m/s)" % island2.linear_velocity.z)
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
