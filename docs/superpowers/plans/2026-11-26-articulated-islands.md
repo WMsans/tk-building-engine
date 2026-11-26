@@ -107,10 +107,10 @@ func _initialize() -> void:
 
 	print("unbond")
 	check(bonds.unbond(c) == 3, "unbond drops every edge of that part")
-	check(bonds.get_parts(a).size() == 3 and bonds.get_bond_count() == 1 and bonds.body_of(c) == c, "the rest regroups, the freed part is its own body")
+	check(bonds.get_parts(a).size() == 2 and bonds.get_bond_count() == 1 and bonds.body_of(c) == c, "the rest regroups, the freed part is its own body")
 
 	print("cap")
-	bonds.max_parts = 3
+	bonds.max_parts = 2
 	check(not bonds.bond(a, e) and bonds.get_bond_count() == 1, "a bond that would pass max_parts is refused")
 
 	print("blueprint pairs")
@@ -221,8 +221,8 @@ func _initialize() -> void:
 
 	print("weld around the hub")
 	check(bonds.bond_all([[a, b], [b, w]]) == 2, "both bonds are accepted")
-	check(bonds.get_parts(a).size() == 2 and bonds.body_of(a) == bonds.body_of(b), "the rigid pair welded")
-	check(bonds.body_of(w) == w and bonds.get_parts(w).size() == 1, "the hub keeps its own body")
+	check(bonds.body_of(a) == bonds.body_of(b) and bonds.is_assembly(bonds.body_of(a)), "the rigid pair welded")
+	check(bonds.body_of(w) == w and not bonds.is_assembly(w), "the hub keeps its own body")
 	check(bonds.get_joint_count() == 1 and bonds.get_joint(w) is HingeJoint3D, "one hinge joint attaches it")
 
 	print("joint placement")
@@ -551,7 +551,8 @@ Expected: FAIL — `lead_body` does not exist; `get_parts(kw)` returns 1.
 
 - [ ] **Step 3: Implement**
 
-`build_of`: same walk as `component` but from a part id, over `adj` (all edges).
+`build_of`: same walk as `component` but from a part id, over `adj` (all edges). Accept an island id too (a body the
+server made): resolve it to its parts and walk from those, so `get_parts(body_of(part))` keeps working.
 `ids_of` keeps its island meaning (used by `sync` and `find_bond`).
 `get_parts` uses `build_of`. `unbond` uses `build_of(p_part)` for its reweld set, so joints and islands around the part are rebuilt.
 `get_island_count` (Task 5) switches from `component` to `build_of`, so a build joined only through joints is
