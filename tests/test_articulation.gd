@@ -79,11 +79,27 @@ func _initialize() -> void:
 	check(bonds.get_joint_count() == 1, "second hub jointed")
 	w2.queue_free()
 	await step(2)
-	var stray := box(Vector3(0, 0.5, 6))
-	world.add_child(stray) # a bond needs both ends in the tree
-	bonds.bond(stray, a) # any weld: a tree change
-	await step(2)
 	check(bonds.get_joint_count() == 0, "a hub that left the tree takes its joint with it")
+
+	print("unbonding a lone part leaves the hub with no joint")
+	var h := hub(Vector3(0, 0.5, -3))
+	var lone := box(Vector3(1, 0.5, -3))
+	world.add_child(h)
+	world.add_child(lone)
+	await step(2)
+	check(bonds.bond(h, lone), "the hub welds to the lone part")
+	check(bonds.get_joint_count() == 1, "the hub is jointed to it")
+	check(bonds.unbond(lone) == 1 and bonds.get_joint_count() == 0, "unbonding the lone part leaves the hub with no joint")
+
+	print("unbonding one part of an island keeps the hub jointed")
+	var h2 := hub(Vector3(0, 0.5, -6))
+	var d1 := box(Vector3(1, 0.5, -6))
+	var d2 := box(Vector3(2, 0.5, -6))
+	for n in [h2, d1, d2]: world.add_child(n)
+	await step(2)
+	check(bonds.bond_all([[d1, d2], [d2, h2]]) == 2, "the hub welds to the pair")
+	check(bonds.get_joint_count() == 1, "the hub is jointed to the island")
+	check(bonds.unbond(d1) == 1 and bonds.get_joint_count() == 1, "unbonding a part of the island leaves the hub jointed to the rest")
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

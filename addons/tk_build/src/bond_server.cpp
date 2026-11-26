@@ -417,8 +417,25 @@ int BondServer::unbond(RigidBody3D *p_part) {
 	if (it == adj.end() || it->second.empty()) return 0;
 	std::vector<uint64_t> group = ids_of(p_part);
 	std::vector<uint64_t> nbrs = it->second;
+	// A hub is never in the reweld set, so regroup() cannot rebuild its joints: remember the hubs adjacent to
+	// any part being rewelded and rebuild them once the new islands exist.
+	std::unordered_set<uint64_t> hubs;
+	for (uint64_t g : group) {
+		auto git = adj.find(g);
+		if (git == adj.end()) continue;
+		for (uint64_t n : git->second) {
+			auto p = parts.find(n);
+			if (p != parts.end() && p->second.hub) hubs.insert(n);
+		}
+	}
 	for (uint64_t o : nbrs) remove_edge(id, o);
 	reweld(group);
+	std::unordered_set<uint64_t> regrouped(group.begin(), group.end());
+	for (uint64_t h : hubs) {
+		if (regrouped.count(h) || parts.find(h) == parts.end()) continue; // regroup() already rebuilt its own hubs
+		drop_joints(h);
+		make_joints(h);
+	}
 	return (int)nbrs.size();
 }
 
