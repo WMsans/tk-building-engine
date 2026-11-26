@@ -185,20 +185,33 @@ no player-facing energy budget.
 - **Contact pump** ships in v1, opt-in per part, covered by a test rather than a content device. (Q7.)
 - **`tk_joint()` schema** carries `type` from day one so a slider does not have to change every part scene and
   every saved blueprint. (Q8.)
-- **What the builder still decides**: hinge vs `Generic6DOFJoint3D` (whatever the spike passes with); whether
-  devices tick from the server loop or their own `_physics_process`.
+- **What the builder still decides**: whether devices tick from the server loop or their own
+  `_physics_process`.
 
-## Spike before the plan commits
+## Spike result (run 2026-11-26, throwaway, deleted)
 
-One throwaway scene: a 994-shape compound body, a 2 kg wheel on a `HingeJoint3D`, dropped onto a ramp, then
-motored. Pass all three, or the wheel falls back to approach B's force-based fake (the model itself survives):
+Scene: the real 1000-crate weld from the bench (1000 shapes, 1000 kg) with a 2 kg wheel (`wheel.tscn`
+proportions, axis Z) on a `HingeJoint3D`, plus a collision exception between the two. Four phases: drop 5 m and
+settle, motor to 10 rad/s free, drag the build sideways at 2 m/s while it spins, then rest the wheel on the floor
+with its normal force going through the joint. Three runs:
 
-- the wheel's anchor drifts **< 1 cm** from the joint point over 5 s at 10 rad/s;
-- measured wheel angular speed is within **10 %** of the commanded speed;
-- added cost **< 0.2 ms/frame** over the welded bench numbers (0.16 ms settle, 0.42 ms carry).
+| | result | criterion |
+|---|---|---|
+| anchor drift, worst of all phases | **0.04 mm** | < 10 mm |
+| motored speed (free and loaded) | **10.00 rad/s** | within 10 % of 10 |
+| cost of the joint, carry phase | −0.11 / +0.00 / +0.14 ms/frame | < 0.2 ms |
+
+So: **happens on `HingeJoint3D`**, its axis is the joint frame's **Z** (as `wheel.tscn` already maps its cylinder),
+and a joint between a small body and a 1000-shape compound costs nothing measurable — the spread across runs is
+larger than the joint. The loaded phase is the strong one: 1000 kg of normal force through the hinge, no drift.
+
+One finding for device content, not for the model: a 2 kg wheel with a 20 N·s motor impulse spins to speed but
+moves the 1000 kg build **0.000 m** — it skids. Motor strength has to scale with what the build weighs (heavier,
+bigger wheels; tunable `motor_force`), or one wheel can never drive a big contraption. That is the device's
+tuning problem and it is why `motor_force` is per-joint data rather than a constant.
 
 ## Risk
 
-Nothing about a hinge between a 994-shape compound and a 0.2 kg wheel can be settled from the source: the
-inertia ratio is large and the compound's contact set changes every frame. The spike above decides it, and its
-failure has a defined fallback.
+Hinge joints are settled: drift, speed and cost all passed with margin. The remaining risk is not physics, it is
+scope — the weld path is shared by every existing test, so the changes to `regroup()` have to keep the 15 current
+checks green. That is what the characterisation tests in the plan are for.
