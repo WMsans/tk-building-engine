@@ -423,6 +423,7 @@ int BondServer::bond_all(const Array &p_pairs) {
 		RigidBody3D *a = Object::cast_to<RigidBody3D>(pair[0]), *b = Object::cast_to<RigidBody3D>(pair[1]);
 		ERR_CONTINUE(!a || !b || is_assembly(a) || is_assembly(b) || !a->is_inside_tree() || !b->is_inside_tree());
 		uint64_t ia = a->get_instance_id(), ib = b->get_instance_id();
+		if (is_hub(a) && is_hub(b)) continue; // an articulated edge has exactly one articulated endpoint
 		uint64_t ga = group(ia), gb = group(ib);
 		if (ga != gb && size[ga] + size[gb] > (size_t)max_parts) continue;
 		if (!add_edge(ia, ib)) continue;
