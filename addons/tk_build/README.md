@@ -7,9 +7,15 @@ Two pieces, both working on plain `RigidBody3D`s (no custom body type, no setup 
 
 ```
 ./build.sh                                                                  # godot-cpp on first run
+godot --headless --path ../.. --script res://tests/test_bond.gd             # 13 checks: welding, unbonding, the caps
+godot --headless --path ../.. --script res://tests/test_articulation.gd     # 59 checks: hubs, joints, lead_body, forces, contacts
+godot --headless --path ../.. --script res://tests/test_devices.gd          # 4 checks: wheel, fan, stabilizer
 godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 15 behaviour checks
-godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld   # or -- joints
+godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
 ```
+
+A new script with a `class_name` is unknown to the tests until the global class cache is rebuilt: run
+`godot --headless --editor --quit` once in the project root after adding one.
 
 ## The shortcut: weld, don't joint
 
@@ -33,13 +39,27 @@ collision shapes:
 
 Measured on a 10×10×10 cube of crates with 2700 bonds (`tests/bench_1000.gd`, wall time per 60 Hz frame):
 
-| | welded (BondServer) | 1000 bodies + 2700 joints |
-|---|---|---|
-| build | **7 ms** | 144 ms |
-| drop + settle | **0.16 ms**/frame (max 1.5) | 2.35 ms/frame (max 7.4) |
-| carry + spin | **0.42 ms**/frame | 3.9 ms/frame, and the hand cannot lift it |
-| bend under load | 0 | 1 mm |
-| glue one more part on / shake it off | 2.3 ms / 1.7 ms | — |
+| | welded (BondServer) | welded + 4 hinged wheels | 1000 bodies + 2700 joints |
+|---|---|---|---|
+| build | **1240 ms** | 1256 ms | 168 ms |
+| drop + settle | **0.13 ms**/frame (max 0.8) | 0.37 ms/frame (max 1.5) | 2.42 ms/frame (max 6.7) |
+| carry + spin | **0.73 ms**/frame | 0.77 ms/frame | 3.6 ms/frame, and the hand cannot lift it |
+| bend under load | 0 | 0 | 1 mm |
+| glue one more part on / shake it off | 3.2 ms / 2.6 ms | 3.0 ms / 2.6 ms | — |
+
+Four hinged wheels on that build are five islands and four joints: +0.24 ms/frame settling, +0.04 carrying.
+All three columns were measured back to back in one session; the machine moves these by about 10% run to run.
+
+Read the numbers against the library before articulated islands, on the same machine: 6.5 ms to build the cube,
+0.13 ms/frame settling, 0.44 ms/frame carrying. Two things got dearer, and neither is the joints:
+
+- `bond_all` asks `get_island_count` once per touched part — 5400 times for 2700 bonds — and every answer walks
+  the whole build. 6 ms of welding, 1240 ms of island counting.
+- `UltraHand` asks `lead_body` once per physics frame, which walks the build too: 0.44 → 0.73 ms/frame on a
+  1000-part build.
+
+So on this machine making 2700 joints is the faster way to *build* 1000 parts, and welding is still the faster way
+to *run* them.
 
 In the demo (`T` spawns the cube), the real renderer holds and spins the 1000-part cube at about 130 fps.
 
@@ -49,6 +69,25 @@ In the demo (`T` spawns the cube), the real renderer holds and spins the 1000-pa
   wrong; the centre of mass is still right.
 - While welded, a part's own body is out of the simulation. Its `body_entered`, contact monitoring and
   `linear_velocity` go quiet; read them from `body_of(part)` instead.
+
+## Articulated islands
+
+A part with a child node that has a `tk_joint()` method is a **hub**: it keeps its own `RigidBody3D` and hangs off
+the islands it is bonded to on a `HingeJoint3D`, one joint per (hub, island) pair. A hub cannot be welded into an
+island and two hubs cannot be bonded to each other, so islands are welded over rigid edges only, and the joint is
+the bond.
+
+- A build is capped at `max_islands` simulated bodies (default 32): one per island, one per hub with a joint. A
+  bond that would pass the cap is refused, the same way `max_parts` refuses one.
+- `lead_body(part)` is the build's biggest island, and it is what `UltraHand` carries. A hub is the light thing at
+  the edge, so grabbing a wheel lifts the build it is bolted to, not the wheel.
+- A device gets two things and needs nothing else: `apply_at_part(body, part, force)` pushes on the body that
+  simulates the part, at the part's own anchor; and the `part_contact(part, other, point, normal, impulse)` signal
+  reports island contacts mapped back to the part that touched. Contacts are opt-in per part, with the
+  `tk_contacts` metadata: with no part opted in nothing monitors and the pump returns before it walks anything.
+- `devices/` has one device per way a part can act: `Wheel` (a motor on its hinge), `Fan` (`apply_at_part`), and
+  `Stabilizer` (a levelling torque on the island). Each resolves its island every tick, so no device can hold a
+  body that the next weld frees.
 
 ## UltraHand
 
@@ -103,7 +142,8 @@ So TotK caps a build at 21 parts, and its bonds are pairwise between parts. This
 here the bond pairs are kept only as the graph that decides which parts are welded together.
 
 ## Not ported
-- Zonai devices (fans, wheels with motors) and Fuse.
+- Zonai devices are the `devices/` trio (wheel, fan, stabilizer): content on top of `TkDevice`, not part of the
+  addon's core. Fuse is still missing.
 - Autobuild costs, and Autobuild using parts lying nearby.
 - Soft or rough bonds.
 - The hologram preview.

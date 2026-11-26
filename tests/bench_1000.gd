@@ -1,6 +1,7 @@
 # 1000-part build benchmark: a 10x10x10 cube of 1 m crates, every neighbour bonded (2700 bonds), dropped
 # from 5 m, then carried and spun by the hand.
 #   godot --headless --fixed-fps 60 --path . --script res://tests/bench_1000.gd -- weld     (BondServer: one compound body)
+#   godot --headless --fixed-fps 60 --path . --script res://tests/bench_1000.gd -- hubs     (welded, plus four hinged wheels)
 #   godot --headless --fixed-fps 60 --path . --script res://tests/bench_1000.gd -- joints   (naive: 1000 bodies + 2700 fixed joints)
 extends SceneTree
 
@@ -41,25 +42,50 @@ func _initialize() -> void:
 	var t0 := Time.get_ticks_usec()
 	var made := 0
 	var pairs := []
+	var wheel_parts: Array[RigidBody3D] = []
 	for k: Vector3i in grid:
 		for d: Vector3i in [Vector3i(1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, 0, 1)]:
 			if not grid.has(k + d):
 				continue
 			made += 1
-			if mode == "weld":
-				pairs.append([grid[k], grid[k + d]])
-			else:
+			if mode == "joints":
 				var j := Generic6DOFJoint3D.new()
 				grid[k].add_child(j)
 				j.node_a = j.get_path_to(grid[k])
 				j.node_b = j.get_path_to(grid[k + d])
-	if mode == "weld":
+			else:
+				pairs.append([grid[k], grid[k + d]])
+	if mode != "joints":
 		made = bonds.bond_all(pairs) # what Autobuild does
-	print("%s: %d parts, %d bonds, built in %.1f ms" % [mode, grid.size(), made, (Time.get_ticks_usec() - t0) / 1000.0])
+	if mode == "hubs": # four hinged wheels off the bottom corners: five islands, four joints
+		bonds.max_parts = grid.size() + 4 # the cap counts a whole build, and this one grows to 1004 parts
+		var wheel_shape := CylinderShape3D.new() # a cylinder's axis is Y: turned a quarter about X it spins about Z
+		wheel_shape.radius = 0.5
+		wheel_shape.height = 0.2
+		var wheel_script: Script = load("res://addons/tk_build/devices/wheel.gd")
+		for c: Vector3i in [Vector3i(0, 0, 0), Vector3i(N - 1, 0, 0), Vector3i(0, 0, N - 1), Vector3i(N - 1, 0, N - 1)]:
+			var w := RigidBody3D.new()
+			var wcs := CollisionShape3D.new()
+			wcs.shape = wheel_shape
+			wcs.rotation_degrees = Vector3(90, 0, 0)
+			w.add_child(wcs)
+			w.add_child(wheel_script.new())
+			# beside the corner, clear of the cube in x and 0.1 m off the floor once settled: a wheel that never
+			# touches anything measures the joint and the motor, not traction
+			w.position = (grid[c] as Node3D).position + Vector3(-1.05 if c.x == 0 else 1.05, 0.1, 0)
+			world.add_child(w)
+			bonds.bond(w, grid[c])
+			wheel_parts.append(w)
+		made = bonds.get_bond_count() # the four wheels are bonds too
+	print("%s: %d parts, %d bonds, built in %.1f ms" % [mode, grid.size() + wheel_parts.size(), made, (Time.get_ticks_usec() - t0) / 1000.0])
+	if mode == "hubs":
+		print("  %d islands, %d joints" % [bonds.get_island_count(grid[Vector3i(0, 0, 0)]), bonds.get_joint_count()])
 
 	var drop := await measure(240)
 	var a: RigidBody3D = grid[Vector3i(0, 0, 0)]
 	print("  drop + settle: frame %.2f ms (max %.2f)   max sag %.3f m   cube bottom y=%.2f" % [drop.x, drop.y, sag(grid), a.global_position.y])
+	if mode == "hubs": # the joints and motors ran: a still wheel here would mean the hubs were welded instead
+		print("  wheels at %.1f rad/s" % wheel_parts[0].angular_velocity.z)
 
 	cam.global_position = Vector3(0.5, 0.5, -5) # facing the cube's front corner column
 	cam.look_at(Vector3(0.5, 0.5, 0))
@@ -69,14 +95,14 @@ func _initialize() -> void:
 	cam.global_position += Vector3(0, 4, 0)
 	var carry := await measure(240)
 	print("  carry + spin (grabbed=%s): frame %.2f ms (max %.2f)   max sag %.3f m   cube bottom y=%.2f" % [grabbed, carry.x, carry.y, sag(grid), a.global_position.y])
-	if mode == "weld": # interactive edits on a 1000-part build: glue one more crate on, then shake it off
+	if mode != "joints": # interactive edits on a 1000-part build: glue one more crate on, then shake it off
 		hand.release()
 		var extra := RigidBody3D.new()
 		var cs := CollisionShape3D.new()
 		cs.shape = shape
 		extra.add_child(cs)
 		world.add_child(extra)
-		bonds.max_parts = 1001
+		bonds.max_parts += 1
 		var t := Time.get_ticks_usec()
 		var ok := bonds.bond(extra, a)
 		var t_bond := (Time.get_ticks_usec() - t) / 1000.0
