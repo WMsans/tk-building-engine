@@ -115,6 +115,7 @@ void BondServer::absorb(uint64_t p_asm, uint64_t p_part, const Transform3D &p_fr
 		for (int i = 0; i < b->shape_owner_get_shape_count(o); i++) a->shape_owner_add_shape(no, b->shape_owner_get_shape(o, i));
 	}
 	PhysicsServer3D::get_singleton()->body_set_space(b->get_rid(), RID()); // out of the simulation
+	unmonitor(b); // its body no longer simulates, so it must not stay counted as monitored
 	p.assembly = p_asm;
 	assemblies[p_asm].parts.push_back(p_part);
 }
@@ -145,10 +146,7 @@ uint64_t BondServer::make_assembly(const std::vector<uint64_t> &p_ids, const std
 	}
 	flush_mass(id);
 	add_child(a);
-	if (contacts) {
-		a->set_contact_monitor(true);
-		a->set_max_contacts_reported(4);
-	}
+	if (contacts) monitor(a);
 	a->set_linear_velocity(lin / m);
 	a->set_angular_velocity(ang / m);
 	return id;
@@ -157,6 +155,7 @@ uint64_t BondServer::make_assembly(const std::vector<uint64_t> &p_ids, const std
 void BondServer::retire(uint64_t p_asm) {
 	drop_joints_to(p_asm);
 	if (RigidBody3D *a = rb(p_asm)) {
+		unmonitor(a);
 		PhysicsServer3D::get_singleton()->body_set_space(a->get_rid(), RID());
 		a->queue_free();
 	}
@@ -215,10 +214,7 @@ void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordere
 		parts[id].assembly = 0;
 		b->set_global_transform(s.world);
 		ps->body_set_space(b->get_rid(), b->get_world_3d()->get_space());
-		if (hub && b->has_meta("tk_contacts")) { // a hub keeps its own body: it monitors for itself
-			b->set_contact_monitor(true);
-			b->set_max_contacts_reported(4);
-		}
+		if (b->has_meta("tk_contacts")) monitor(b); // a lone part or a hub keeps its own body: it monitors for itself
 		b->set_linear_velocity(s.lin);
 		b->set_angular_velocity(s.ang);
 	}
@@ -366,6 +362,7 @@ void BondServer::reweld(const std::vector<uint64_t> &p_ids) {
 			adj.erase(id);
 			parts.erase(id);
 			drop_joints(id);
+			unmonitor(b); // a part that left the tree takes its monitoring with it
 			continue;
 		}
 		snaps[id] = snap(id);
@@ -707,13 +704,30 @@ void BondServer::sync() {
 	}
 }
 
+// Contact monitoring is opt-in per part (tk_contacts); `monitored` counts the bodies that have it on, so the
+// pump can return at once when nobody opted in.
+void BondServer::monitor(RigidBody3D *p_body) {
+	if (!p_body || p_body->is_contact_monitor_enabled()) return;
+	p_body->set_contact_monitor(true);
+	p_body->set_max_contacts_reported(4);
+	monitored++;
+}
+
+void BondServer::unmonitor(RigidBody3D *p_body) {
+	if (!p_body || !p_body->is_contact_monitor_enabled()) return;
+	p_body->set_contact_monitor(false);
+	monitored--;
+}
+
 // Island contacts, per part. A welded part has no body of its own, so the island's contacts are mapped back
-// through the shape that touched, and only islands (or hubs) that a part opted into with tk_contacts monitor at
-// all: a build with no opt-in reports nothing and the pump finds no monitored body to read.
+// through the shape that touched, and only a body a part opted into with tk_contacts monitors at all: a build with
+// no opt-in reports nothing and the pump returns before it walks anything.
 void BondServer::pump_contacts() {
+	if (monitored == 0) return; // no part opted in: nothing to read, and no per-frame walk at all
 	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
 	auto pump = [&](RigidBody3D *body) {
-		if (body->is_sleeping()) return; // a resting island reports the same contacts every frame: nothing new to say
+		// shortcut: a sleeping body reports nothing, upgrade to change-detection if script-moved statics must be heard.
+		if (body->is_sleeping()) return;
 		PhysicsDirectBodyState3D *st = ps->body_get_direct_state(body->get_rid());
 		if (!st) return;
 		for (int i = 0; i < st->get_contact_count(); i++) {
@@ -726,9 +740,9 @@ void BondServer::pump_contacts() {
 	for (const auto &kv : assemblies)
 		if (RigidBody3D *a = rb(kv.first))
 			if (a->is_contact_monitor_enabled()) pump(a);
-	// shortcut: the hubs are found by scanning every part, upgrade to a kept hub list if a 1000-part frame budget gets tight
+	// shortcut: lone parts and hubs are found by scanning every part, upgrade to a kept list if a 1000-part frame budget gets tight
 	for (const auto &kv : parts)
-		if (kv.second.hub)
+		if (kv.second.assembly == 0) // a lone part or a hub keeps its own body
 			if (RigidBody3D *b = rb(kv.first))
 				if (b->is_contact_monitor_enabled()) pump(b);
 }

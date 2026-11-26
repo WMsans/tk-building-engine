@@ -276,5 +276,20 @@ func _initialize() -> void:
 	await step(90)
 	check(quiet.is_empty() and not bonds.body_of(d_a).contact_monitor, "no opt-in, no monitoring, no cost")
 
+	print("a lone part that opted in")
+	var l_a := box(Vector3(10, 4, 70))
+	var l_b := box(Vector3(11, 4, 70))
+	l_a.set_meta("tk_contacts", true)
+	for n in [l_a, l_b]: world.add_child(n)
+	await step(2)
+	bonds.bond(l_a, l_b)
+	bonds.unbond(l_a) # l_a is on its own again, and it opted in
+	var lone_hits := []
+	bonds.part_contact.connect(func(part: RigidBody3D, _o, _p, _n, _i): lone_hits.append(part))
+	await step(2)
+	check(bonds.body_of(l_a) == l_a and l_a.contact_monitor, "a lone part that opted in monitors its own body")
+	await step(90) # falls 4 m onto the floor
+	check(lone_hits.has(l_a), "the signal names the lone part that touched the floor")
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

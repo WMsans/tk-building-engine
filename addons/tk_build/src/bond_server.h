@@ -82,6 +82,7 @@ private:
 	std::unordered_map<uint64_t, std::vector<uint64_t>> adj;
 	std::unordered_map<uint64_t, std::vector<JointRec>> joints; // hub id -> one per island
 	int bond_count = 0;
+	size_t monitored = 0; // bodies with contact monitoring on: the pump returns at once when this is zero
 
 	std::vector<uint64_t> ids_of(RigidBody3D *p_body) const;
 	Transform3D xform_of(uint64_t p_part) const;
@@ -105,6 +106,8 @@ private:
 	void remove_edge(uint64_t p_a, uint64_t p_b);
 	void sync();
 	void pump_contacts(); // island contacts, mapped back to the part each shape belongs to
+	void monitor(RigidBody3D *p_body); // opt a body into contact reporting, once
+	void unmonitor(RigidBody3D *p_body); // ... and out of it, keeping `monitored` honest
 };
 
 } // namespace godot
