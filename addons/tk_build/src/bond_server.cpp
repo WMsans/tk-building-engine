@@ -4,6 +4,7 @@
 #include <godot_cpp/classes/box_shape3d.hpp>
 #include <godot_cpp/classes/hinge_joint3d.hpp>
 #include <godot_cpp/classes/joint3d.hpp>
+#include <godot_cpp/classes/physics_direct_body_state3d.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_server3d.hpp>
 #include <godot_cpp/classes/physics_shape_query_parameters3d.hpp>
@@ -133,15 +134,21 @@ uint64_t BondServer::make_assembly(const std::vector<uint64_t> &p_ids, const std
 	assemblies[id];
 	float m = 0.0f;
 	Vector3 lin, ang;
+	bool contacts = false;
 	for (uint64_t p : p_ids) {
 		const Snap &s = p_snaps.at(p);
 		absorb(id, p, frame, s.world);
+		contacts = contacts || rb(p)->has_meta("tk_contacts"); // opt-in per part: the island monitors for it
 		m += s.mass;
 		lin += s.lin * s.mass; // momentum-weighted, so a moving part glued to a resting build slows down, not the reverse
 		ang += s.ang * s.mass;
 	}
 	flush_mass(id);
 	add_child(a);
+	if (contacts) {
+		a->set_contact_monitor(true);
+		a->set_max_contacts_reported(4);
+	}
 	a->set_linear_velocity(lin / m);
 	a->set_angular_velocity(ang / m);
 	return id;
@@ -208,6 +215,10 @@ void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordere
 		parts[id].assembly = 0;
 		b->set_global_transform(s.world);
 		ps->body_set_space(b->get_rid(), b->get_world_3d()->get_space());
+		if (hub && b->has_meta("tk_contacts")) { // a hub keeps its own body: it monitors for itself
+			b->set_contact_monitor(true);
+			b->set_max_contacts_reported(4);
+		}
 		b->set_linear_velocity(s.lin);
 		b->set_angular_velocity(s.ang);
 	}
@@ -696,13 +707,43 @@ void BondServer::sync() {
 	}
 }
 
+// Island contacts, per part. A welded part has no body of its own, so the island's contacts are mapped back
+// through the shape that touched, and only islands (or hubs) that a part opted into with tk_contacts monitor at
+// all: a build with no opt-in reports nothing and the pump finds no monitored body to read.
+void BondServer::pump_contacts() {
+	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
+	auto pump = [&](RigidBody3D *body) {
+		if (body->is_sleeping()) return; // a resting island reports the same contacts every frame: nothing new to say
+		PhysicsDirectBodyState3D *st = ps->body_get_direct_state(body->get_rid());
+		if (!st) return;
+		for (int i = 0; i < st->get_contact_count(); i++) {
+			RigidBody3D *part = part_from_hit(body, st->get_contact_local_shape(i));
+			if (!part) continue;
+			emit_signal("part_contact", part, st->get_contact_collider_object(i), st->get_contact_local_position(i),
+					st->get_contact_local_normal(i), st->get_contact_impulse(i));
+		}
+	};
+	for (const auto &kv : assemblies)
+		if (RigidBody3D *a = rb(kv.first))
+			if (a->is_contact_monitor_enabled()) pump(a);
+	// shortcut: the hubs are found by scanning every part, upgrade to a kept hub list if a 1000-part frame budget gets tight
+	for (const auto &kv : parts)
+		if (kv.second.hub)
+			if (RigidBody3D *b = rb(kv.first))
+				if (b->is_contact_monitor_enabled()) pump(b);
+}
+
 void BondServer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY:
 			set_process_internal(true);
+			set_physics_process_internal(true);
 			break;
 		case NOTIFICATION_INTERNAL_PROCESS:
 			sync();
+			break;
+		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS:
+			pump_contacts();
 			break;
 	}
 }
@@ -731,4 +772,10 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_islands", "value"), &BondServer::set_max_islands);
 	ClassDB::bind_method(D_METHOD("get_max_islands"), &BondServer::get_max_islands);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_islands"), "set_max_islands", "get_max_islands");
+	ADD_SIGNAL(MethodInfo("part_contact",
+			PropertyInfo(Variant::OBJECT, "part", PROPERTY_HINT_NODE_TYPE, "RigidBody3D"),
+			PropertyInfo(Variant::OBJECT, "other", PROPERTY_HINT_NODE_TYPE, "Node"),
+			PropertyInfo(Variant::VECTOR3, "point"),
+			PropertyInfo(Variant::VECTOR3, "normal"),
+			PropertyInfo(Variant::VECTOR3, "impulse")));
 }

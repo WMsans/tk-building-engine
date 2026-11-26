@@ -251,5 +251,30 @@ func _initialize() -> void:
 		await physics_frame
 	check(island2.linear_velocity.z > before_move + 0.1, "a force with no body given moves the island (%.2f m/s)" % island2.linear_velocity.z)
 
+	print("contact events")
+	var c_a := box(Vector3(0, 4, 70))
+	var c_b := box(Vector3(1, 4, 70))
+	c_a.set_meta("tk_contacts", true)
+	for n in [c_a, c_b]: world.add_child(n)
+	await step(2)
+	var hits := []
+	bonds.part_contact.connect(func(part: RigidBody3D, _other, _p, _n, _i): hits.append(part))
+	bonds.bond(c_a, c_b)
+	await step(2)
+	check(bonds.body_of(c_a).contact_monitor, "an island with a part that opted in monitors contacts")
+	await step(90) # falls 4 m onto the floor
+	check(hits.has(c_a), "the signal names the part that touched the floor")
+	check(not hits.has(null), "every contact maps back to a real part")
+
+	var d_a := box(Vector3(6, 4, 70))
+	var d_b := box(Vector3(7, 4, 70))
+	for n in [d_a, d_b]: world.add_child(n)
+	await step(2)
+	var quiet := []
+	bonds.part_contact.connect(func(part: RigidBody3D, _o, _p, _n, _i): quiet.append(part))
+	bonds.bond(d_a, d_b)
+	await step(90)
+	check(quiet.is_empty() and not bonds.body_of(d_a).contact_monitor, "no opt-in, no monitoring, no cost")
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

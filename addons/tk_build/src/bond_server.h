@@ -104,6 +104,7 @@ private:
 	bool add_edge(uint64_t p_a, uint64_t p_b);
 	void remove_edge(uint64_t p_a, uint64_t p_b);
 	void sync();
+	void pump_contacts(); // island contacts, mapped back to the part each shape belongs to
 };
 
 } // namespace godot
