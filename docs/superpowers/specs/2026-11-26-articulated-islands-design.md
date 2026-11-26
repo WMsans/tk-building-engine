@@ -121,12 +121,13 @@ hubs = at most 33 bodies.
 The stabilizer belongs to the first row and that is the point: TotK's stabilizer is a torque that levels the
 build's up axis. It needs no articulation and no new physics.
 
-Devices are small GDScript nodes, children of the part:
+Devices are small GDScript nodes, children of the part. They find the `BondServer` through the `bond_server`
+group and re-resolve their island from `bonds.body_of(part)` every tick, so the weld path never calls into
+GDScript:
 
 ```gdscript
 class_name TkDevice extends Node
-func tk_attach(island: RigidBody3D) -> void   # island (re)built: cache bodies here
-func tk_detach() -> void
+var island: RigidBody3D                       # re-resolved each tick; the part itself, or its island
 func tk_tick(dt: float) -> void               # forces, motor target, visuals
 ```
 
