@@ -376,6 +376,20 @@ std::vector<uint64_t> BondServer::component(uint64_t p_part) const {
 	return comp;
 }
 
+// Bodies in the build `p_part_or_body` belongs to: one per welded island, one per hub (a hub keeps its own
+// body). shortcut: the build is walked over bonds only; Task 6's build-wide get_parts should back this once
+// joints are part of the walk.
+int BondServer::get_island_count(RigidBody3D *p_part_or_body) const {
+	std::vector<uint64_t> ids = ids_of(p_part_or_body);
+	if (ids.empty()) return 0;
+	std::unordered_set<uint64_t> islands;
+	for (uint64_t id : component(ids[0])) {
+		auto p = parts.find(id);
+		islands.insert(p != parts.end() && p->second.assembly ? p->second.assembly : id);
+	}
+	return (int)islands.size();
+}
+
 bool BondServer::add_edge(uint64_t p_a, uint64_t p_b) {
 	std::vector<uint64_t> &na = adj[p_a];
 	if (p_a == p_b || std::find(na.begin(), na.end(), p_b) != na.end()) return false;
@@ -401,7 +415,8 @@ bool BondServer::bond(RigidBody3D *p_a, RigidBody3D *p_b) {
 }
 
 // Add many bonds, then weld once: each affected group is rebuilt a single time however many bonds join it.
-// Bonds that would grow a group past max_parts are refused (the rest are kept). Returns the bonds added.
+// Bonds that would grow a group past max_parts are refused (the rest are kept); a batch that would pass
+// max_islands is refused whole. Returns the bonds added.
 int BondServer::bond_all(const Array &p_pairs) {
 	// Union-find over the groups this batch joins, so the max_parts check is O(1) per bond. A group starts
 	// as an existing assembly (keyed by its id) or a lone part.
@@ -418,6 +433,7 @@ int BondServer::bond_all(const Array &p_pairs) {
 		return g;
 	};
 	std::vector<uint64_t> touched;
+	std::vector<std::pair<uint64_t, uint64_t>> added_edges;
 	int added = 0;
 	for (int i = 0; i < p_pairs.size(); i++) {
 		Array pair = p_pairs[i];
@@ -433,6 +449,7 @@ int BondServer::bond_all(const Array &p_pairs) {
 			size[ga] += size[gb];
 		}
 		added++;
+		added_edges.push_back({ ia, ib });
 		touched.push_back(ia);
 		touched.push_back(ib);
 	}
@@ -444,6 +461,12 @@ int BondServer::bond_all(const Array &p_pairs) {
 			for (uint64_t id : component(t))
 				if (in.insert(id).second) ids.push_back(id);
 	reweld(ids);
+	for (uint64_t t : touched)
+		if (get_island_count(rb(t)) > max_islands) { // a refusal is a normal outcome: undo the batch, log nothing
+			for (auto [x, y] : added_edges) remove_edge(x, y);
+			reweld(ids);
+			return 0;
+		}
 	return added;
 }
 
@@ -654,4 +677,8 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_parts", "value"), &BondServer::set_max_parts);
 	ClassDB::bind_method(D_METHOD("get_max_parts"), &BondServer::get_max_parts);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_parts"), "set_max_parts", "get_max_parts");
+	ClassDB::bind_method(D_METHOD("get_island_count", "part_or_body"), &BondServer::get_island_count);
+	ClassDB::bind_method(D_METHOD("set_max_islands", "value"), &BondServer::set_max_islands);
+	ClassDB::bind_method(D_METHOD("get_max_islands"), &BondServer::get_max_islands);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_islands"), "set_max_islands", "get_max_islands");
 }

@@ -27,6 +27,9 @@ public:
 	int max_parts = 1000;
 	void set_max_parts(int v) { max_parts = v; }
 	int get_max_parts() const { return max_parts; }
+	int max_islands = 32; // simulated bodies per build: one per island, one per hub with a joint
+	void set_max_islands(int v) { max_islands = v; }
+	int get_max_islands() const { return max_islands; }
 
 	bool bond(RigidBody3D *p_a, RigidBody3D *p_b);
 	int bond_all(const Array &p_pairs); // [[a, b], ...]: many bonds, one weld per group
@@ -38,6 +41,7 @@ public:
 	Array get_bond_pairs(const TypedArray<RigidBody3D> &p_parts) const;
 	Transform3D get_part_transform(RigidBody3D *p_part) const;
 	int get_bond_count() const { return bond_count; }
+	int get_island_count(RigidBody3D *p_part_or_body) const;
 	bool is_hub(RigidBody3D *p_part) const;
 	int get_joint_count() const;
 	Joint3D *get_joint(RigidBody3D *p_hub);

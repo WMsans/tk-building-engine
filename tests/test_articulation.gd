@@ -178,5 +178,21 @@ func _initialize() -> void:
 	check(j6 != null and j6.exclude_nodes_from_collision, "the surviving joint still excludes the island")
 	check(j6.node_a == j6.get_path_to(q2) and j6.node_b == j6.get_path_to(w6), "the surviving joint spans the remaining island and the hub")
 
+	print("island budget")
+	var s1 := box(Vector3(0, 0.5, 30))
+	var s2 := box(Vector3(1, 0.5, 30))
+	var hub1 := hub(Vector3(2, 0.5, 30))
+	var hub2 := hub(Vector3(3, 0.5, 30))
+	for n in [s1, s2, hub1, hub2]: world.add_child(n)
+	await step(2)
+	var saved := bonds.max_islands
+	var bonds_before := bonds.get_bond_count()
+	bonds.max_islands = 2
+	check(bonds.bond(s1, s2) and bonds.get_island_count(s1) == 1, "two welded parts are one island")
+	check(bonds.bond(hub1, s1) and bonds.get_island_count(s1) == 2, "a hub adds a body")
+	check(not bonds.bond(hub2, s1), "the bond that would make a third body is refused")
+	check(bonds.get_island_count(s1) == 2 and bonds.get_bond_count() == bonds_before + 2, "the build is left exactly as it was")
+	bonds.max_islands = saved
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
