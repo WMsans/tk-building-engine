@@ -105,7 +105,7 @@ of a wheel. That is legal, correct, and the case that made "one joint per hub" w
 island, and it is what a player thinks of as "the thing in my hand". `get_parts`, `save_blueprint` and `unbond`
 use it, so they keep meaning what they mean today.
 
-Budget: `max_parts` caps total parts (unchanged). New `max_islands` (default 32) caps simultaneously simulated
+Budget: `max_parts` caps total parts (unchanged). New `max_islands` (default 32, confirmed) caps simultaneously simulated
 bodies per build. `bond_all` predicts island count with the same union-find (rigid edges merge islands, hub edges
 never do, hubs with at least one joint add one) and refuses the bonds that would exceed it. 1000 parts with 32
 hubs = at most 33 bodies.
@@ -165,13 +165,16 @@ island through its joint. `demo/wheel.tscn` gains a `wheel.gd` device and a `tk_
 
 ## Decisions
 
+Author's answers, 2026-11-26: grabbing a hub lifts the whole build; `max_islands` 32 is the right limit, with
+no player-facing energy budget.
+
 - **Hub with neighbours in two rigid components**: two islands, two joints. (Reviewer Q1; this supersedes
   "one joint per hub".)
 - **A hub bonded to the same island twice**: one joint, the extra bonds add no joint. No refusal, no special
   case in `bond_all`.
 - **Hub-hub bond**: refused, counted as not added by `bond_all`.
 - **Grabbing a hub**: the hand holds `lead_body`, the largest island of the build, so a wheel lifts the car.
-  (Q3.)
+  No spin-in-place input. (Q3, confirmed.)
 - **`get_parts` / `save_blueprint` / `unbond`**: operate on the whole build. Blueprints already carry the joint
   because `tk_joint()` lives on the part's script, which `PackedScene` packs. (Q2.)
 - **Self-collision**: hub and its island always get a collision exception. (Q5.)
