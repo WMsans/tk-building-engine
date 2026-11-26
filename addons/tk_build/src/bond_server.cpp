@@ -750,6 +750,7 @@ void BondServer::pump_contacts() {
 void BondServer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY:
+			add_to_group("bond_server"); // devices find the server through this group
 			set_process_internal(true);
 			set_physics_process_internal(true);
 			break;
