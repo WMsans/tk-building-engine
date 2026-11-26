@@ -12,9 +12,9 @@ func tk_tick(_dt: float) -> void:
 	var j := bonds.get_joint(part)
 	if j == null:
 		return
-	island.sleeping = false
 	part.sleeping = false
 	j.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
 	j.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, max_impulse)
-	# No direction sign: the wheel turns the same way relative to its build, upside down or not.
-	j.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, speed)
+	# -speed: Godot's hinge motor turns node_b at minus the target about the joint's Z, and node_b is this hub.
+	# No basis-dependent sign: the wheel turns the same way relative to its build, upside down or not.
+	j.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, -speed)

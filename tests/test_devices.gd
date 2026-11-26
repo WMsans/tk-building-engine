@@ -51,7 +51,7 @@ func _initialize() -> void:
 	bonds.bond(wheel_part, car)
 	bonds.body_of(car).freeze = true
 	await step(60)
-	check(absf(wheel_part.angular_velocity.z) > 4.0, "the wheel spins up (%.2f rad/s)" % absf(wheel_part.angular_velocity.z))
+	check(absf(wheel_part.angular_velocity.z - 5.0) < 0.5, "the wheel spins up (%.2f rad/s)" % wheel_part.angular_velocity.z)
 	bonds.body_of(car).freeze = false
 
 	print("fan")
@@ -65,8 +65,12 @@ func _initialize() -> void:
 	bonds.bond(fan_part, rig)
 	var island := bonds.body_of(rig)
 	island.sleeping = false
+	island.gravity_scale = 0.0 # free fall would otherwise reach the floor inside the measured window
 	await step(60)
-	check(island.linear_velocity.dot(-fan_part.global_basis.z) > 0.05, "the fan pushes the build (%.2f m/s)" % island.linear_velocity.dot(-fan_part.global_basis.z))
+	var push := island.linear_velocity.dot(-fan_part.global_basis.z)
+	# force / mass over the measured second: a magnitude band, so the force's size is asserted, not just that it moved
+	var expected := fan_dev.force / island.mass * 60.0 / Engine.physics_ticks_per_second
+	check(absf(push - expected) < 0.1 * expected, "the fan pushes the build (%.2f m/s, expected ~%.2f)" % [push, expected])
 
 	print("stabilizer")
 	var st_dev: Stabilizer = load("res://addons/tk_build/devices/stabilizer.gd").new()
