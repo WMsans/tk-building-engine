@@ -14,6 +14,7 @@
 #include <godot_cpp/classes/rigid_body3d.hpp>
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace godot {
@@ -82,7 +83,7 @@ private:
 	std::unordered_map<uint64_t, std::vector<uint64_t>> adj;
 	std::unordered_map<uint64_t, std::vector<JointRec>> joints; // hub id -> one per island
 	int bond_count = 0;
-	size_t monitored = 0; // bodies with contact monitoring on: the pump returns at once when this is zero
+	std::unordered_set<uint64_t> monitored; // parts that opted into contacts: the pump's walk, empty by default
 
 	std::vector<uint64_t> ids_of(RigidBody3D *p_body) const;
 	Transform3D xform_of(uint64_t p_part) const;
@@ -107,8 +108,8 @@ private:
 	void remove_edge(uint64_t p_a, uint64_t p_b);
 	void sync();
 	void pump_contacts(); // island contacts, mapped back to the part each shape belongs to
-	void monitor(RigidBody3D *p_body); // opt a body into contact reporting, once
-	void unmonitor(RigidBody3D *p_body); // ... and out of it, keeping `monitored` honest
+	void monitor(RigidBody3D *p_body); // turn contact reporting on for a body
+	void unmonitor(RigidBody3D *p_body); // ... and off, when that body leaves the space
 };
 
 } // namespace godot

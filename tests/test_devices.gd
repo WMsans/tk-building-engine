@@ -72,6 +72,40 @@ func _initialize() -> void:
 	var expected := fan_dev.force / island.mass * 60.0 / Engine.physics_ticks_per_second
 	check(absf(push - expected) < 0.1 * expected, "the fan pushes the build (%.2f m/s, expected ~%.2f)" % [push, expected])
 
+	print("fan wakes a settled build")
+	var lift: Fan = load("res://addons/tk_build/devices/fan.gd").new()
+	lift.force = 0.0 # no thrust yet: the build has to settle and fall asleep with the fan bolted on
+	var sleeper := part(Vector3(20, 0.5, 0))
+	var lifter := part(Vector3(20, 1.5, 0), lift)
+	lifter.rotation_degrees.x = 90.0 # the fan's -Z then points up
+	for n in [sleeper, lifter]: world.add_child(n)
+	await step(2)
+	bonds.bond(lifter, sleeper)
+	var settled := bonds.body_of(sleeper)
+	await step(120)
+	check(settled.sleeping, "the build settles asleep with the fan bolted to it")
+	var y0 := settled.global_position.y
+	lift.force = 60.0 # 2 kg: 60 N up against 19.6 N of gravity
+	await step(30)
+	check(settled.global_position.y > y0 + 0.5, "the fan lifts a build that was asleep (%.2f m)" % (settled.global_position.y - y0))
+
+	print("a device that enters before the server")
+	var late: Fan = load("res://addons/tk_build/devices/fan.gd").new()
+	late.force = 20.0
+	var chassis := part(Vector3(0, 3, 30))
+	var blower := part(Vector3(0, 3, 31), late)
+	bonds.remove_from_group(&"bond_server") # the device's _ready() finds no server to join
+	for n in [chassis, blower]: world.add_child(n)
+	await step(2)
+	bonds.add_to_group(&"bond_server")
+	await step(2)
+	bonds.bond(blower, chassis)
+	var island_late := bonds.body_of(chassis)
+	island_late.gravity_scale = 0.0
+	await step(60)
+	var push_late := island_late.linear_velocity.dot(-blower.global_basis.z)
+	check(late.bonds == bonds and push_late > 1.0, "the device resolves a server that entered later (%.2f m/s)" % push_late)
+
 	print("stabilizer")
 	var st_dev: Stabilizer = load("res://addons/tk_build/devices/stabilizer.gd").new()
 	st_dev.strength = 20.0

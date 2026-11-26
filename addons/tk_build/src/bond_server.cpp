@@ -139,7 +139,10 @@ uint64_t BondServer::make_assembly(const std::vector<uint64_t> &p_ids, const std
 	for (uint64_t p : p_ids) {
 		const Snap &s = p_snaps.at(p);
 		absorb(id, p, frame, s.world);
-		contacts = contacts || rb(p)->has_meta("tk_contacts"); // opt-in per part: the island monitors for it
+		if (rb(p)->has_meta("tk_contacts")) {
+			monitored.insert(p); // the set holds parts; the pump resolves each to the body that simulates it
+			contacts = true; // opt-in per part: the island monitors for it
+		}
 		m += s.mass;
 		lin += s.lin * s.mass; // momentum-weighted, so a moving part glued to a resting build slows down, not the reverse
 		ang += s.ang * s.mass;
@@ -187,6 +190,10 @@ void BondServer::flush_mass(uint64_t p_asm) {
 void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordered_map<uint64_t, Snap> &p_snaps) {
 	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
 	for (uint64_t id : p_ids) scan_hub(id); // classify before the components are walked
+	// Drop the joints of every part being rebuilt, not only those that end up lone: a demoted hub (a part whose
+	// declarer went away) welds into a component and would otherwise keep a joint on a body absorb() took out of
+	// the space. The candidate loop below rebuilds every joint that is still wanted.
+	for (uint64_t id : p_ids) drop_joints(id);
 	std::unordered_set<uint64_t> seen;
 	std::vector<uint64_t> hubs;
 	for (uint64_t id : p_ids) {
@@ -207,14 +214,16 @@ void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordere
 			}
 		}
 		// A hub or a lone part keeps its own body: back in the space, at its snap pose.
-		drop_joints(id); // rebuilt below, once every island exists
 		if (hub) hubs.push_back(id);
 		RigidBody3D *b = rb(id);
 		const Snap &s = p_snaps.at(id);
 		parts[id].assembly = 0;
 		b->set_global_transform(s.world);
 		ps->body_set_space(b->get_rid(), b->get_world_3d()->get_space());
-		if (b->has_meta("tk_contacts")) monitor(b); // a lone part or a hub keeps its own body: it monitors for itself
+		if (b->has_meta("tk_contacts")) { // a lone part or a hub keeps its own body: it monitors for itself
+			monitored.insert(id);
+			monitor(b);
+		}
 		b->set_linear_velocity(s.lin);
 		b->set_angular_velocity(s.ang);
 	}
@@ -296,8 +305,9 @@ void BondServer::make_joints(uint64_t p_hub) {
 		j->set_node_b(j->get_path_to(hub));
 		if (p.limit_lower > -180.0f || p.limit_upper < 180.0f) {
 			j->set_flag(HingeJoint3D::FLAG_USE_LIMIT, true);
-			j->set_param(HingeJoint3D::PARAM_LIMIT_LOWER, p.limit_lower);
-			j->set_param(HingeJoint3D::PARAM_LIMIT_UPPER, p.limit_upper);
+			// tk_joint() declares degrees; the hinge's limits are radians.
+			j->set_param(HingeJoint3D::PARAM_LIMIT_LOWER, Math::deg_to_rad(p.limit_lower));
+			j->set_param(HingeJoint3D::PARAM_LIMIT_UPPER, Math::deg_to_rad(p.limit_upper));
 		}
 		// No manual collision exception: exclude_nodes_from_collision defaults to true, and the joint owns the pair.
 		j->set_param(HingeJoint3D::PARAM_MOTOR_MAX_IMPULSE, p.motor_force);
@@ -362,7 +372,8 @@ void BondServer::reweld(const std::vector<uint64_t> &p_ids) {
 			adj.erase(id);
 			parts.erase(id);
 			drop_joints(id);
-			unmonitor(b); // a part that left the tree takes its monitoring with it
+			monitored.erase(id); // a part that left the tree takes its monitoring with it
+			unmonitor(b);
 			continue;
 		}
 		snaps[id] = snap(id);
@@ -404,8 +415,8 @@ std::vector<uint64_t> BondServer::build_of(uint64_t p_part) const {
 	return out;
 }
 
-// The build's biggest island: a hub is light, so the hand carries the welded mass it hangs off. Ties go to the
-// lowest instance id.
+// The build's biggest island: a hub is light, so the hand carries the welded mass it hangs off. On a count tie an
+// island beats a hub (a wheel between two single-part planks must not be what the hand carries), then the lowest id.
 RigidBody3D *BondServer::lead_body(RigidBody3D *p_part) const {
 	if (!p_part) return nullptr;
 	std::unordered_map<uint64_t, size_t> count;
@@ -415,12 +426,18 @@ RigidBody3D *BondServer::lead_body(RigidBody3D *p_part) const {
 	}
 	uint64_t best = 0;
 	size_t most = 0;
-	for (const auto &kv : count)
-		if (kv.second > most || (kv.second == most && kv.first < best)) {
-			best = kv.first;
-			most = kv.second;
+	bool best_is_hub = true;
+	for (const auto &kv : count) {
+		auto p = parts.find(kv.first);
+		bool hub = p != parts.end() && p->second.hub;
+		bool win = kv.second > most;
+		if (kv.second == most) win = hub != best_is_hub ? !hub : kv.first < best;
+		if (!win) continue;
+		best = kv.first;
+		most = kv.second;
+		best_is_hub = hub;
 	}
-	return best ? rb(best) : p_part;
+	return rb(best);
 }
 
 // Simulated bodies in a build, given its parts: one per welded island, one per hub (a hub keeps its own body).
@@ -713,47 +730,69 @@ void BondServer::sync() {
 	}
 }
 
-// Contact monitoring is opt-in per part (tk_contacts); `monitored` counts the bodies that have it on, so the
-// pump can return at once when nobody opted in.
+// Contact monitoring is opt-in per part (tk_contacts). `monitored` holds the opted-in parts, so the pump returns at
+// once when nobody opted in; a part entering or leaving an island keeps its id and the pump re-resolves the body.
 void BondServer::monitor(RigidBody3D *p_body) {
 	if (!p_body || p_body->is_contact_monitor_enabled()) return;
 	p_body->set_contact_monitor(true);
+	// shortcut: a body reports at most 4 contacts per step, so break-on-impact on a big build misses most impacts;
+	// upgrade to a settable max_contacts on BondServer when a consumer needs more than four.
 	p_body->set_max_contacts_reported(4);
-	monitored++;
 }
 
 void BondServer::unmonitor(RigidBody3D *p_body) {
 	if (!p_body || !p_body->is_contact_monitor_enabled()) return;
 	p_body->set_contact_monitor(false);
-	monitored--;
 }
 
 // Island contacts, per part. A welded part has no body of its own, so the island's contacts are mapped back
-// through the shape that touched, and only a body a part opted into with tk_contacts monitors at all: a build with
-// no opt-in reports nothing and the pump returns before it walks anything.
+// through the shape that touched, and only a part that opted into tk_contacts is looked at at all: a build with no
+// opt-in reports nothing and the pump returns before it walks anything.
 void BondServer::pump_contacts() {
-	if (monitored == 0) return; // no part opted in: nothing to read, and no per-frame walk at all
+	if (monitored.empty()) return; // no part opted in: nothing to read, and no per-frame walk at all
 	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
-	auto pump = [&](RigidBody3D *body) {
-		// shortcut: a sleeping body reports nothing, upgrade to change-detection if script-moved statics must be heard.
-		if (body->is_sleeping()) return;
-		PhysicsDirectBodyState3D *st = ps->body_get_direct_state(body->get_rid());
-		if (!st) return;
-		for (int i = 0; i < st->get_contact_count(); i++) {
-			RigidBody3D *part = part_from_hit(body, st->get_contact_local_shape(i));
-			if (!part) continue;
-			emit_signal("part_contact", part, st->get_contact_collider_object(i), st->get_contact_local_position(i),
-					st->get_contact_local_normal(i), st->get_contact_impulse(i));
+	// The set holds parts, not bodies: resolve each to the body that simulates it, one entry per body, since every
+	// welded part of an island shares the island's body. An id whose part is gone is dropped here, not leaked.
+	std::vector<uint64_t> bodies;
+	for (auto it = monitored.begin(); it != monitored.end();) {
+		if (!rb(*it)) {
+			it = monitored.erase(it); // freed while opted in
+			continue;
 		}
+		auto p = parts.find(*it);
+		uint64_t body = p != parts.end() && p->second.assembly ? p->second.assembly : *it;
+		if (rb(body) && std::find(bodies.begin(), bodies.end(), body) == bodies.end()) bodies.push_back(body);
+		++it;
+	}
+	// Contacts are copied out as ids before anything is emitted: a handler may unbond, bond or free, which
+	// invalidates these containers and the borrowed body state alike.
+	struct Contact {
+		uint64_t part, other;
+		Vector3 point, normal, impulse;
 	};
-	for (const auto &kv : assemblies)
-		if (RigidBody3D *a = rb(kv.first))
-			if (a->is_contact_monitor_enabled()) pump(a);
-	// shortcut: lone parts and hubs are found by scanning every part, upgrade to a kept list if a 1000-part frame budget gets tight
-	for (const auto &kv : parts)
-		if (kv.second.assembly == 0) // a lone part or a hub keeps its own body
-			if (RigidBody3D *b = rb(kv.first))
-				if (b->is_contact_monitor_enabled()) pump(b);
+	std::vector<Contact> found;
+	for (uint64_t id : bodies) {
+		RigidBody3D *body = rb(id);
+		if (!body || !body->is_contact_monitor_enabled()) continue;
+		// shortcut: a sleeping body reports nothing, upgrade to change-detection if script-moved statics must be heard.
+		if (body->is_sleeping()) continue;
+		PhysicsDirectBodyState3D *st = ps->body_get_direct_state(body->get_rid());
+		if (!st) continue;
+		int contacts = st->get_contact_count();
+		for (int i = 0; i < contacts; i++) {
+			RigidBody3D *part = part_from_hit(body, st->get_contact_local_shape(i));
+			Object *other = st->get_contact_collider_object(i);
+			if (!part || !other) continue;
+			found.push_back({ part->get_instance_id(), other->get_instance_id(), st->get_contact_local_position(i),
+					st->get_contact_local_normal(i), st->get_contact_impulse(i) });
+		}
+	}
+	for (const Contact &c : found) {
+		RigidBody3D *part = rb(c.part);
+		Object *other = ObjectDB::get_instance(ObjectID(c.other));
+		if (!part || !other) continue; // a handler freed one end: the contact is stale
+		emit_signal("part_contact", part, other, c.point, c.normal, c.impulse);
+	}
 }
 
 void BondServer::_notification(int p_what) {

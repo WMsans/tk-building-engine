@@ -8,8 +8,8 @@ Two pieces, both working on plain `RigidBody3D`s (no custom body type, no setup 
 ```
 ./build.sh                                                                  # godot-cpp on first run
 godot --headless --path ../.. --script res://tests/test_bond.gd             # 13 checks: welding, unbonding, the caps
-godot --headless --path ../.. --script res://tests/test_articulation.gd     # 59 checks: hubs, joints, lead_body, forces, contacts
-godot --headless --path ../.. --script res://tests/test_devices.gd          # 4 checks: wheel, fan, stabilizer
+godot --headless --path ../.. --script res://tests/test_articulation.gd     # 73 checks: hubs, joints, limits, lead_body, forces, contacts
+godot --headless --path ../.. --script res://tests/test_devices.gd          # 7 checks: wheel, fan, stabilizer
 godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 17 behaviour checks
 godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
 ```
@@ -54,7 +54,7 @@ All three columns were measured back to back in one session; the machine moves t
 They are `template_debug` numbers: `build.sh` defaults to `optimize=none`.
 
 Read these against the library before articulated islands, on the same machine: 6.5 ms to build the cube,
-0.13 ms/frame settling, 0.44 ms/frame carrying (a single run, against the 7-run medians above). Build got worse:
+0.13 ms/frame settling, 0.44 ms/frame carrying (a single run, against the 3-run medians above). Build got worse:
 +1.7 ms on the table's runs, +2.1 ms in the session that also ran the old library. Carrying was +0.16 ms
 worse in that session and reads the same as before here, so it is no worse than a few tenths. Welding 1000 parts
 is still the faster way to *build* them (8.2 ms against 168 ms for 2700 joints) and the faster way to *run* them.
@@ -85,7 +85,8 @@ island and two hubs cannot be bonded to each other, so islands are welded over r
 the bond.
 
 - A build is capped at `max_islands` simulated bodies (default 32): one per island, one per hub — a hub counts
-even before it has a joint. A bond that would pass the cap is refused, the same way `max_parts` refuses one.
+even before it has a joint. `max_parts` refuses the one bond that would pass it; `max_islands` refuses the
+whole batch, so a `bond_all` of two bonds where one would pass the cap adds neither.
 - `lead_body(part)` is the build's biggest island, and it is what `UltraHand` carries. A hub is the light thing at
   the edge, so grabbing a wheel lifts the build it is bolted to, not the wheel.
 - A device gets two things and needs nothing else: `apply_at_part(body, part, force)` pushes on the body that

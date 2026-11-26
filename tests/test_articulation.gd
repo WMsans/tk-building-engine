@@ -190,8 +190,10 @@ func _initialize() -> void:
 	bonds.max_islands = 2
 	check(bonds.bond(s1, s2) and bonds.get_island_count(s1) == 1, "two welded parts are one island")
 	check(bonds.bond(hub1, s1) and bonds.get_island_count(s1) == 2, "a hub adds a body")
+	var joints_before := bonds.get_joint_count()
 	check(not bonds.bond(hub2, s1), "the bond that would make a third body is refused")
 	check(bonds.get_island_count(s1) == 2 and bonds.get_bond_count() == bonds_before + 2, "the build is left exactly as it was")
+	check(bonds.get_joint_count() == joints_before, "the rollback leaves the joints exactly as they were")
 	bonds.max_islands = saved
 
 	print("a build across a joint")
@@ -290,6 +292,90 @@ func _initialize() -> void:
 	check(bonds.body_of(l_a) == l_a and l_a.contact_monitor, "a lone part that opted in monitors its own body")
 	await step(90) # falls 4 m onto the floor
 	check(lone_hits.has(l_a), "the signal names the lone part that touched the floor")
+
+	print("break on impact: a handler unbonds while the pump runs")
+	var k_a := box(Vector3(0, 4, 90))
+	var k_b := box(Vector3(1, 4, 90))
+	var k_c := box(Vector3(0, 4, 94))
+	var k_d := box(Vector3(1, 4, 94))
+	for n in [k_a, k_b, k_c, k_d]:
+		n.set_meta("tk_contacts", true)
+		world.add_child(n)
+	await step(2)
+	var broke := []
+	var heard := []
+	bonds.part_contact.connect(func(p: RigidBody3D, _o, _pt, _n, _i):
+		heard.append(p)
+		if broke.is_empty() and (p == k_a or p == k_b):
+			broke.append(p)
+			bonds.unbond(p)) # the documented break-on-impact use: a handler mutates mid-pump
+	bonds.bond(k_a, k_b)
+	bonds.bond(k_c, k_d)
+	await step(120) # both builds fall 4 m onto the floor
+	check(broke.size() == 1, "a handler can unbond its part from inside the signal")
+	check(bonds.body_of(k_a) == k_a and bonds.body_of(k_b) == k_b and bonds.get_parts(k_a).size() == 1, "the build split as the handler asked")
+	check(heard.has(k_c) or heard.has(k_d), "the other island's contacts still arrived")
+
+	print("a freed part that opted in leaves the pump healthy")
+	var m_a := box(Vector3(4, 4, 90))
+	var m_b := box(Vector3(5, 4, 90))
+	for n in [m_a, m_b]:
+		n.set_meta("tk_contacts", true)
+		world.add_child(n)
+	await step(2)
+	bonds.bond(m_a, m_b)
+	m_b.queue_free() # opted in, welded, and gone: its id must leave the monitored set
+	await step(4)
+	var still := []
+	bonds.part_contact.connect(func(p: RigidBody3D, _o, _pt, _n, _i): still.append(p))
+	await step(120) # m_a is on its own again and falls onto the floor
+	check(still.has(m_a), "a part freed while opted in does not stop the pump")
+
+	print("a demoted hub drops its joint")
+	var dh := hub(Vector3(0, 1.5, -26))
+	var du := box(Vector3(0, 0.5, -26))
+	var dv := box(Vector3(1, 0.5, -26))
+	var dw := box(Vector3(2, 0.5, -26))
+	for n in [dh, du, dv, dw]: world.add_child(n)
+	await step(2)
+	var joints_then := bonds.get_joint_count()
+	# a lone neighbour: its body is the joint's island, so no retired assembly cleans the joint up for us
+	check(bonds.bond(dh, du) and bonds.get_joint_count() == joints_then + 1, "the hub is jointed to its lone neighbour")
+	var decl := dh.get_child(1)
+	check(decl.has_method("tk_joint"), "the second child is the joint declarer")
+	decl.free()
+	check(not bonds.is_hub(dh), "without its declarer the part is not a hub")
+	bonds.bond(dh, dw) # welds the demoted hub in: a joint must not survive on the body du left
+	check(bonds.get_joint_count() == joints_then, "the demoted hub's joint is dropped with the others")
+	check(bonds.body_of(dh) == bonds.body_of(du) and bonds.is_assembly(bonds.body_of(dh)), "the demoted hub is welded into the island")
+
+	print("limited rotation")
+	var lh := hub(Vector3(0, 1.5, -20), -45.0, 45.0)
+	var la := box(Vector3(0, 0.5, -20))
+	for n in [lh, la]: world.add_child(n)
+	await step(2)
+	bonds.bond(la, lh)
+	var lj := bonds.get_joint(lh)
+	check(lj != null and lj.get_flag(HingeJoint3D.FLAG_USE_LIMIT), "a hub with limits gets a limited joint")
+	bonds.body_of(la).freeze = true
+	lh.sleeping = false
+	var start := lh.global_basis
+	lj.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
+	lj.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, 5.0)
+	lj.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 1.0) # 20 N.s overpowers the limit: it would stop 15 deg past
+	await step(60) # a second at 5 rad/s: a free hinge would turn ~286 deg
+	var turned := rad_to_deg(start.x.signed_angle_to(lh.global_basis.x, Vector3.BACK))
+	check(absf(turned) > 40.0 and absf(turned) <= 45.5, "the motor drives the hub to its 45 deg limit and no further (%.1f deg)" % turned)
+	lj.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, false)
+
+	print("lead_body prefers an island to a hub on a tie")
+	var th := hub(Vector3(0, 1.5, -32)) # made before the planks: the lowest instance id in the build
+	var e1 := box(Vector3(-1, 1.5, -32))
+	var e2 := box(Vector3(1, 1.5, -32))
+	for n in [th, e1, e2]: world.add_child(n)
+	await step(2)
+	check(bonds.bond_all([[th, e1], [th, e2]]) == 2, "a hub between two single-part planks")
+	check(bonds.lead_body(th) == e1 and bonds.lead_body(e2) == e1, "the hand carries a plank, not the wheel between them")
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
