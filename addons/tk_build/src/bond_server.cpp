@@ -211,7 +211,34 @@ void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordere
 		b->set_linear_velocity(s.lin);
 		b->set_angular_velocity(s.ang);
 	}
-	for (uint64_t h : hubs) make_joints(h);
+	// A hub outside p_ids can still lose or gain an island when a neighbour regroups: retire() dropped its
+	// joint, or a lone neighbour was absorbed into a new assembly. Rebuild every hub whose joints no longer
+	// match its bonds, whether or not the hub itself was in the id set.
+	std::unordered_set<uint64_t> cand(hubs.begin(), hubs.end());
+	for (const auto &kv : joints) cand.insert(kv.first); // a hub that lost its last bond is not adjacent to p_ids any more
+	for (uint64_t id : p_ids) {
+		auto it = adj.find(id);
+		if (it == adj.end()) continue;
+		for (uint64_t n : it->second) {
+			auto p = parts.find(n);
+			if (p != parts.end() && p->second.hub) cand.insert(n);
+		}
+	}
+	for (uint64_t h : cand) {
+		auto hp = parts.find(h);
+		if (hp == parts.end() || !hp->second.hub || !rb(h)) continue; // a demoted part keeps no joints
+		std::vector<uint64_t> want = hub_islands(h);
+		auto rec = joints.find(h);
+		bool same = rec != joints.end() && rec->second.size() == want.size();
+		for (size_t i = 0; same && i < want.size(); i++) {
+			same = false;
+			for (const JointRec &r : rec->second)
+				if (r.island == want[i]) same = true;
+		}
+		if (same) continue;
+		drop_joints(h);
+		make_joints(h);
+	}
 }
 
 // Read the hub fields off the declaring child. Called for every part of a regroup: a part can stop being one.
@@ -234,17 +261,25 @@ void BondServer::scan_hub(uint64_t p_part) {
 }
 
 // One hinge per neighbouring island, none twice. Built after every island exists, so parts[n].assembly is current.
-void BondServer::make_joints(uint64_t p_hub) {
-	RigidBody3D *hub = rb(p_hub);
+std::vector<uint64_t> BondServer::hub_islands(uint64_t p_hub) const {
+	std::vector<uint64_t> out;
 	auto it = adj.find(p_hub);
-	if (!hub || it == adj.end()) return;
-	const Part &p = parts[p_hub];
-	std::unordered_set<uint64_t> done;
+	if (it == adj.end()) return out;
 	for (uint64_t n : it->second) {
 		auto np = parts.find(n);
 		uint64_t island = np != parts.end() && np->second.assembly ? np->second.assembly : n;
+		if (island == p_hub || !rb(island)) continue;
+		if (std::find(out.begin(), out.end(), island) == out.end()) out.push_back(island);
+	}
+	return out;
+}
+
+void BondServer::make_joints(uint64_t p_hub) {
+	RigidBody3D *hub = rb(p_hub);
+	if (!hub || parts.find(p_hub) == parts.end()) return;
+	const Part &p = parts[p_hub];
+	for (uint64_t island : hub_islands(p_hub)) {
 		RigidBody3D *body = rb(island);
-		if (island == p_hub || !body || !done.insert(island).second) continue;
 		HingeJoint3D *j = memnew(HingeJoint3D);
 		add_child(j);
 		Transform3D frame = hub->get_global_transform() * p.anchor;
@@ -417,25 +452,8 @@ int BondServer::unbond(RigidBody3D *p_part) {
 	if (it == adj.end() || it->second.empty()) return 0;
 	std::vector<uint64_t> group = ids_of(p_part);
 	std::vector<uint64_t> nbrs = it->second;
-	// A hub is never in the reweld set, so regroup() cannot rebuild its joints: remember the hubs adjacent to
-	// any part being rewelded and rebuild them once the new islands exist.
-	std::unordered_set<uint64_t> hubs;
-	for (uint64_t g : group) {
-		auto git = adj.find(g);
-		if (git == adj.end()) continue;
-		for (uint64_t n : git->second) {
-			auto p = parts.find(n);
-			if (p != parts.end() && p->second.hub) hubs.insert(n);
-		}
-	}
 	for (uint64_t o : nbrs) remove_edge(id, o);
-	reweld(group);
-	std::unordered_set<uint64_t> regrouped(group.begin(), group.end());
-	for (uint64_t h : hubs) {
-		if (regrouped.count(h) || parts.find(h) == parts.end()) continue; // regroup() already rebuilt its own hubs
-		drop_joints(h);
-		make_joints(h);
-	}
+	reweld(group); // regroup() rebuilds the joints of every hub next to the rewelded parts
 	return (int)nbrs.size();
 }
 

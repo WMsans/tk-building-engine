@@ -88,6 +88,7 @@ private:
 	void regroup(const std::vector<uint64_t> &p_ids, const std::unordered_map<uint64_t, Snap> &p_snaps);
 	void reweld(const std::vector<uint64_t> &p_ids);
 	void scan_hub(uint64_t p_part);
+	std::vector<uint64_t> hub_islands(uint64_t p_hub) const; // one island id per neighbouring island, none twice
 	void make_joints(uint64_t p_hub);
 	void drop_joints(uint64_t p_hub);
 	void drop_joints_to(uint64_t p_island); // called from retire()

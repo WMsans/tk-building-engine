@@ -101,5 +101,20 @@ func _initialize() -> void:
 	check(bonds.get_joint_count() == 1, "the hub is jointed to the island")
 	check(bonds.unbond(d1) == 1 and bonds.get_joint_count() == 1, "unbonding a part of the island leaves the hub jointed to the rest")
 
+	print("a hub jointed to an island keeps its joint when the island is rebuilt")
+	bonds.unbond(h2) # the joint count is global: start this block from none
+	var h3 := hub(Vector3(0, 0.5, -9))
+	var c := box(Vector3(1, 0.5, -9))
+	var e := box(Vector3(2, 0.5, -9))
+	for n in [h3, c, e]: world.add_child(n)
+	await step(2)
+	check(bonds.bond_all([[h3, c], [c, e]]) == 2, "the hub welds to the pair")
+	check(bonds.get_joint_count() == 1, "the hub is jointed to the island")
+	e.queue_free() # the island breaks: reweld() gets its parts, not the hub next to them
+	await step(4)
+	check(bonds.get_joint_count() == 1 and bonds.get_joint(h3) is HingeJoint3D, "the hub keeps exactly one joint")
+	var j3 := bonds.get_joint(h3)
+	check(j3 != null and j3.node_a == j3.get_path_to(bonds.body_of(c)), "the joint spans the rebuilt island")
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
