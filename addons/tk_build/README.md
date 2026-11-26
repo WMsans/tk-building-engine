@@ -10,7 +10,7 @@ Two pieces, both working on plain `RigidBody3D`s (no custom body type, no setup 
 godot --headless --path ../.. --script res://tests/test_bond.gd             # 13 checks: welding, unbonding, the caps
 godot --headless --path ../.. --script res://tests/test_articulation.gd     # 59 checks: hubs, joints, lead_body, forces, contacts
 godot --headless --path ../.. --script res://tests/test_devices.gd          # 4 checks: wheel, fan, stabilizer
-godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 15 behaviour checks
+godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 17 behaviour checks
 godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
 ```
 
@@ -41,19 +41,23 @@ Measured on a 10×10×10 cube of crates with 2700 bonds (`tests/bench_1000.gd`, 
 
 | | welded (BondServer) | welded + 4 hinged wheels | 1000 bodies + 2700 joints |
 |---|---|---|---|
-| build | **8.6 ms** | 23 ms | 168 ms |
-| drop + settle | **0.17 ms**/frame (max 1.4) | 0.46 ms/frame (max 2.4) | 2.42 ms/frame (max 6.7) |
-| carry + spin | **0.60 ms**/frame | 0.54 ms/frame | 3.6 ms/frame, and the hand cannot lift it |
+| build | **8.2 ms** | 21 ms | 168 ms |
+| drop + settle | **0.15 ms**/frame (max 1.9) | 0.36 ms/frame (max 2.3) | 2.42 ms/frame (max 6.7) |
+| carry + spin | **0.44 ms**/frame | 0.46 ms/frame | 3.6 ms/frame, and the hand cannot lift it |
 | bend under load | 0 | 0 | 1 mm |
-| glue one more part on / shake it off | 3.5 ms / 2.7 ms | 3.5 ms / 2.6 ms | — |
+| glue one more part on / shake it off | 3.2 ms / 2.5 ms | 2.9 ms / 2.4 ms | — |
 
-Four hinged wheels on that build are five islands and four joints: +0.29 ms/frame settling (the motors keep the
-build awake after it lands), and carrying is within noise.
+Four hinged wheels on that build are five islands and four joints: +0.21 ms/frame settling (the motors keep the
+build awake after it lands), and carrying is within noise. The four wheels hang 0.1 m clear of the floor, so that
+column measures the joints and the motors, not ground contact or traction.
 All three columns were measured back to back in one session; the machine moves these by about 10% run to run.
+They are `template_debug` numbers: `build.sh` defaults to `optimize=none`.
 
 Read these against the library before articulated islands, on the same machine: 6.5 ms to build the cube,
-0.13 ms/frame settling, 0.44 ms/frame carrying. Welding 1000 parts is now the faster way to *build* them
-(8.6 ms against 168 ms for 2700 joints) and still the faster way to *run* them.
+0.13 ms/frame settling, 0.44 ms/frame carrying (a single run, against the 7-run medians above). Build got worse:
++1.7 ms on the table's runs, +2.1 ms in the session that also ran the old library. Carrying was +0.16 ms
+worse in that session and reads the same as before here, so it is no worse than a few tenths. Welding 1000 parts
+is still the faster way to *build* them (8.2 ms against 168 ms for 2700 joints) and the faster way to *run* them.
 
 Two costs had to be fixed to get here, both visible only at 1000 parts:
 
@@ -61,7 +65,8 @@ Two costs had to be fixed to get here, both visible only at 1000 parts:
   walked the whole build: 6 ms of welding, 1240 ms of island counting. It now counts each build once and answers
   the rest of that build's parts from the one walk.
 - `UltraHand` used to ask `lead_body` once per physics frame, which walks the build too. It caches the held part's
-  own island at hold time and re-holds when `body_of(part)` moves, so a carried build costs a hash lookup a frame.
+  own island at hold time and re-holds when `body_of(part)` moves or the body it holds has been retired by a
+  regroup (a hub's own body never moves), so a carried build costs a hash lookup a frame.
 
 In the demo (`T` spawns the cube), the real renderer holds and spins the 1000-part cube at about 130 fps.
 
@@ -79,8 +84,8 @@ the islands it is bonded to on a `HingeJoint3D`, one joint per (hub, island) pai
 island and two hubs cannot be bonded to each other, so islands are welded over rigid edges only, and the joint is
 the bond.
 
-- A build is capped at `max_islands` simulated bodies (default 32): one per island, one per hub with a joint. A
-  bond that would pass the cap is refused, the same way `max_parts` refuses one.
+- A build is capped at `max_islands` simulated bodies (default 32): one per island, one per hub — a hub counts
+even before it has a joint. A bond that would pass the cap is refused, the same way `max_parts` refuses one.
 - `lead_body(part)` is the build's biggest island, and it is what `UltraHand` carries. A hub is the light thing at
   the edge, so grabbing a wheel lifts the build it is bolted to, not the wheel.
 - A device gets two things and needs nothing else: `apply_at_part(body, part, force)` pushes on the body that

@@ -16,6 +16,11 @@ func box(pos: Vector3, rot_y_deg := 0.0) -> RigidBody3D:
 	b.rotation_degrees.y = rot_y_deg
 	return b
 
+func hub(pos: Vector3) -> RigidBody3D:
+	var b := box(pos)
+	b.add_child(load("res://tests/hub.gd").new())
+	return b
+
 func step(n: int) -> void:
 	for i in n: await physics_frame
 
@@ -78,6 +83,25 @@ func _initialize() -> void:
 	check(hand.grab(), "grab rebuilt part")
 	check(hand.unbond() == 1 and bonds.get_bond_count() == 1, "unbond removes only that part's bond")
 	check(bonds.get_parts(hand.get_held()).size() == 1 and bonds.body_of(hand.get_held()) == hand.get_held(), "held part is its own body again")
+	hand.release()
+
+	print("re-hold when the build is rebuilt underneath")
+	var p1 := box(Vector3(6, 0.5, 0))
+	var p2 := box(Vector3(7, 0.5, 0))
+	var h := hub(Vector3(7, 1.5, 0)) # in the air: a hub resting on the floor cannot hang off a joint
+	for n in [p1, p2, h]: world.add_child(n)
+	await step(2)
+	bonds.bond(p1, p2)
+	bonds.bond(h, p2) # a hub hangs off the pair, so the pair is the lead island the hand has to carry
+	cam.position = h.global_position + Vector3(0, 0, 5)
+	cam.look_at(h.global_position)
+	await step(1)
+	check(hand.grab() and hand.get_held() == h and hand.body == bonds.body_of(p1), "grab the hub part, holding the pair it hangs off")
+	var p3 := box(Vector3(5, 0.5, 0))
+	world.add_child(p3)
+	bonds.bond(p1, p3) # an edit inside the hub's build: its island is rebuilt, and the old body is freed
+	await step(1)
+	check(hand.is_holding() and hand.body == bonds.lead_body(h), "the hand re-held the rebuilt island")
 	hand.release()
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)

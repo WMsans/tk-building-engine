@@ -63,6 +63,8 @@ func _initialize() -> void:
 		wheel_shape.radius = 0.5
 		wheel_shape.height = 0.2
 		var wheel_script: Script = load("res://addons/tk_build/devices/wheel.gd")
+		# Four separate bond() calls, each rewelding the whole 1004-part build (~3.2 ms, the glue row in the README):
+		# the +12 ms over `weld` is those four reweld passes, not the hinged wheels.
 		for c: Vector3i in [Vector3i(0, 0, 0), Vector3i(N - 1, 0, 0), Vector3i(0, 0, N - 1), Vector3i(N - 1, 0, N - 1)]:
 			var w := RigidBody3D.new()
 			var wcs := CollisionShape3D.new()
@@ -78,7 +80,7 @@ func _initialize() -> void:
 			wheel_parts.append(w)
 		made = bonds.get_bond_count() # the four wheels are bonds too
 	print("%s: %d parts, %d bonds, built in %.1f ms" % [mode, grid.size() + wheel_parts.size(), made, (Time.get_ticks_usec() - t0) / 1000.0])
-	if mode == "hubs":
+	if mode == "hubs": # printed, never asserted: the reader has to check the islands, joints and rad/s lines below
 		print("  %d islands, %d joints" % [bonds.get_island_count(grid[Vector3i(0, 0, 0)]), bonds.get_joint_count()])
 
 	var drop := await measure(240)

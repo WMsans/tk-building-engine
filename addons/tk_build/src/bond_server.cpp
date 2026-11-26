@@ -514,7 +514,7 @@ int BondServer::bond_all(const Array &p_pairs) {
 	std::unordered_set<uint64_t> counted;
 	for (uint64_t t : touched) {
 		if (counted.count(t)) continue; // this build has been counted already
-		std::vector<uint64_t> build = build_of(t);
+		std::vector<uint64_t> build = build_of(t); // a part freed mid-batch counts 1 here, 0 before: only max_islands <= 0 sees that
 		if (islands_of(build) > max_islands) { // a refusal is a normal outcome: undo the batch, log nothing
 			for (auto [x, y] : added_edges) remove_edge(x, y);
 			reweld(ids);

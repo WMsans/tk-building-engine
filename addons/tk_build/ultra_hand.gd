@@ -147,7 +147,10 @@ func _physics_process(dt: float) -> void:
 	if not is_instance_valid(part):
 		release()
 		return
-	if bonds.body_of(part) != held_island: # welded or split by someone else: an island change, not a build walk
+	# Someone welded or split the build: its island changed, or (for a hub, whose own body never changes) the
+	# assembly it was hanging off was retired by the regroup. The retired body stays a valid object for one more
+	# frame, and its RID has left the space, so it must be caught here. O(1) either way, no build walk.
+	if bonds.body_of(part) != held_island or not is_instance_valid(body) or body.is_queued_for_deletion():
 		_unhold()
 		_hold()
 	var frame := _frame()
