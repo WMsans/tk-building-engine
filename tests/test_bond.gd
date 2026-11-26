@@ -53,15 +53,18 @@ func _initialize() -> void:
 
 	print("unbond")
 	check(bonds.unbond(c) == 3, "unbond drops every edge of that part")
-	check(bonds.get_parts(a).size() == 2 and bonds.get_bond_count() == 1 and bonds.body_of(c) == c, "the rest regroups, the freed part is its own body")
+	var rest := bonds.get_parts(a)
+	check(rest.size() == 2 and (b in rest) and not (d in rest) and bonds.get_bond_count() == 1 and bonds.body_of(c) == c, "the rest regroups as a+b only, the freed part is its own body")
 
 	print("cap")
 	bonds.max_parts = 2
-	check(not bonds.bond(a, e) and bonds.get_bond_count() == 1, "a bond that would pass max_parts is refused")
+	check(not bonds.bond(a, e) and bonds.get_bond_count() == 1, "a bond that would exceed max_parts is refused")
 
 	print("blueprint pairs")
-	var pairs := bonds.get_bond_pairs(bonds.get_parts(a))
+	var pairs := bonds.get_bond_pairs(rest)
 	check(pairs.size() == 1, "get_bond_pairs reports the surviving bond")
+	var ends := [rest[pairs[0][0]], rest[pairs[0][1]]] if pairs.size() == 1 else []
+	check((a in ends) and (b in ends), "the surviving bond is a-b")
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
