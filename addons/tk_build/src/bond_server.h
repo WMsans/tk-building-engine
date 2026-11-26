@@ -18,6 +18,8 @@
 
 namespace godot {
 
+class Joint3D; // scene/3d/joint_3d.hpp
+
 class BondServer : public Node3D {
 	GDCLASS(BondServer, Node3D)
 
@@ -36,6 +38,9 @@ public:
 	Array get_bond_pairs(const TypedArray<RigidBody3D> &p_parts) const;
 	Transform3D get_part_transform(RigidBody3D *p_part) const;
 	int get_bond_count() const { return bond_count; }
+	bool is_hub(RigidBody3D *p_part) const;
+	int get_joint_count() const;
+	Joint3D *get_joint(RigidBody3D *p_hub);
 	Dictionary find_bond(RigidBody3D *p_body, float p_distance);
 
 	void _notification(int p_what);
@@ -49,6 +54,13 @@ private:
 		Transform3D local; // in the assembly's frame
 		AABB aabb; // part-local, cached
 		bool aabb_ready = false;
+		bool hub = false; // a child declares tk_joint()
+		Transform3D anchor; // part-local joint frame
+		float limit_lower = -180.0f, limit_upper = 180.0f, motor_force = 20.0f;
+	};
+	struct JointRec {
+		uint64_t island = 0;
+		Joint3D *joint = nullptr;
 	};
 	struct Assembly {
 		std::vector<uint64_t> parts;
@@ -62,6 +74,7 @@ private:
 	std::unordered_map<uint64_t, Part> parts;
 	std::unordered_map<uint64_t, Assembly> assemblies;
 	std::unordered_map<uint64_t, std::vector<uint64_t>> adj;
+	std::unordered_map<uint64_t, std::vector<JointRec>> joints; // hub id -> one per island
 	int bond_count = 0;
 
 	std::vector<uint64_t> ids_of(RigidBody3D *p_body) const;
@@ -74,6 +87,11 @@ private:
 	void flush_mass(uint64_t p_asm);
 	void regroup(const std::vector<uint64_t> &p_ids, const std::unordered_map<uint64_t, Snap> &p_snaps);
 	void reweld(const std::vector<uint64_t> &p_ids);
+	void scan_hub(uint64_t p_part);
+	void make_joints(uint64_t p_hub);
+	void drop_joints(uint64_t p_hub);
+	void drop_joints_to(uint64_t p_island); // called from retire()
+	bool rigid_edge(uint64_t p_a, uint64_t p_b) const; // edge exists and neither end is a hub
 	std::vector<uint64_t> component(uint64_t p_part) const;
 	bool add_edge(uint64_t p_a, uint64_t p_b);
 	void remove_edge(uint64_t p_a, uint64_t p_b);

@@ -1,0 +1,89 @@
+# godot --headless --path . --script res://tests/test_articulation.gd
+extends SceneTree
+
+var fails := 0
+
+func check(ok: bool, what: String) -> void:
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok: fails += 1
+
+func box(pos: Vector3) -> RigidBody3D:
+	var b := RigidBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = BoxShape3D.new()
+	b.add_child(cs)
+	b.position = pos
+	return b
+
+## A part that declares a hinge. `min_deg`/`max_deg` default to a free-spinning wheel.
+func hub(pos: Vector3, min_deg := -180.0, max_deg := 180.0) -> RigidBody3D:
+	var b := box(pos)
+	var j = load("res://tests/hub.gd").new()
+	j.min_deg = min_deg
+	j.max_deg = max_deg
+	b.add_child(j)
+	return b
+
+func step(n: int) -> void:
+	for i in n: await physics_frame
+
+func _initialize() -> void:
+	var world := Node3D.new()
+	root.add_child(world)
+	var floor_body := StaticBody3D.new()
+	var fs := CollisionShape3D.new()
+	fs.shape = WorldBoundaryShape3D.new()
+	floor_body.add_child(fs)
+	world.add_child(floor_body)
+	var bonds := BondServer.new()
+	world.add_child(bonds)
+
+	var a := box(Vector3(0, 0.5, 0))
+	var b := box(Vector3(1, 0.5, 0))
+	var w := hub(Vector3(2, 1.5, 0)) # in the air: a cube resting on the floor cannot spin about a horizontal axis
+	for n in [a, b, w]: world.add_child(n)
+	await step(2)
+
+	print("hub detection")
+	check(bonds.is_hub(w) and not bonds.is_hub(a), "a part whose child has tk_joint() is a hub")
+
+	print("weld around the hub")
+	check(bonds.bond_all([[a, b], [b, w]]) == 2, "both bonds are accepted")
+	check(bonds.body_of(a) == bonds.body_of(b) and bonds.is_assembly(bonds.body_of(a)), "the rigid pair welded")
+	check(bonds.body_of(w) == w and not bonds.is_assembly(w), "the hub keeps its own body")
+	check(bonds.get_joint_count() == 1 and bonds.get_joint(w) is HingeJoint3D, "one hinge joint attaches it")
+
+	print("joint placement")
+	var j := bonds.get_joint(w)
+	check(j.global_transform.origin.distance_to(w.global_position) < 0.02, "the joint sits on the hub's anchor")
+	check(j.node_a == j.get_path_to(bonds.body_of(a)) and j.node_b == j.get_path_to(w), "the joint spans the island and the hub")
+
+	print("the hinge actually moves")
+	bonds.body_of(a).freeze = true
+	w.sleeping = false
+	j.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
+	j.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, 5.0)
+	j.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 20.0)
+	await step(60)
+	check(absf(w.angular_velocity.z) > 4.0, "the hub spins about the joint axis (%.2f rad/s)" % absf(w.angular_velocity.z))
+
+	print("unbond removes the joint")
+	check(bonds.unbond(w) == 1 and bonds.get_joint_count() == 0, "unbonding the hub drops its joint")
+	check(bonds.get_parts(a).size() == 2, "the island is untouched")
+
+	print("freed hub")
+	var w2 := hub(Vector3(0, 0.5, 3))
+	world.add_child(w2)
+	await step(2)
+	bonds.bond(w2, b)
+	check(bonds.get_joint_count() == 1, "second hub jointed")
+	w2.queue_free()
+	await step(2)
+	var stray := box(Vector3(0, 0.5, 6))
+	world.add_child(stray) # a bond needs both ends in the tree
+	bonds.bond(stray, a) # any weld: a tree change
+	await step(2)
+	check(bonds.get_joint_count() == 0, "a hub that left the tree takes its joint with it")
+
+	print("PASS" if fails == 0 else "%d FAILED" % fails)
+	quit(fails)

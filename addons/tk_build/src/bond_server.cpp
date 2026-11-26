@@ -2,6 +2,8 @@
 
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/box_shape3d.hpp>
+#include <godot_cpp/classes/hinge_joint3d.hpp>
+#include <godot_cpp/classes/joint3d.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_server3d.hpp>
 #include <godot_cpp/classes/physics_shape_query_parameters3d.hpp>
@@ -17,6 +19,30 @@
 using namespace godot;
 
 static RigidBody3D *rb(uint64_t p_id) { return Object::cast_to<RigidBody3D>(ObjectDB::get_instance(ObjectID(p_id))); }
+
+// The one child that declares a joint, if any: a part with such a child is a hub and keeps its own body.
+static Node *joint_declarer(RigidBody3D *p_part) {
+	if (!p_part) return nullptr;
+	for (int i = 0; i < p_part->get_child_count(); i++) {
+		Node *c = p_part->get_child(i);
+		if (c->has_method("tk_joint")) return c;
+	}
+	return nullptr;
+}
+
+bool BondServer::is_hub(RigidBody3D *p_part) const { return joint_declarer(p_part) != nullptr; }
+
+int BondServer::get_joint_count() const {
+	int n = 0;
+	for (const auto &kv : joints) n += (int)kv.second.size();
+	return n;
+}
+
+Joint3D *BondServer::get_joint(RigidBody3D *p_hub) {
+	if (!p_hub) return nullptr;
+	auto it = joints.find(p_hub->get_instance_id());
+	return it != joints.end() && !it->second.empty() ? it->second.front().joint : nullptr;
+}
 
 bool BondServer::is_assembly(Object *p_body) const { return p_body && assemblies.count(p_body->get_instance_id()); }
 
@@ -122,6 +148,7 @@ uint64_t BondServer::make_assembly(const std::vector<uint64_t> &p_ids, const std
 }
 
 void BondServer::retire(uint64_t p_asm) {
+	drop_joints_to(p_asm);
 	if (RigidBody3D *a = rb(p_asm)) {
 		PhysicsServer3D::get_singleton()->body_set_space(a->get_rid(), RID());
 		a->queue_free();
@@ -149,24 +176,33 @@ void BondServer::flush_mass(uint64_t p_asm) {
 }
 
 // Re-weld `p_ids` (whole assemblies and lone parts, already out of their old assemblies) by connected component:
-// every component of 2+ parts becomes one fresh assembly, a lone part becomes its own body again.
+// every component of 2+ rigid parts becomes one fresh assembly, a lone part becomes its own body again, and a hub
+// always keeps its own body, jointed to each neighbouring island.
 void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordered_map<uint64_t, Snap> &p_snaps) {
 	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
+	for (uint64_t id : p_ids) scan_hub(id); // classify before the components are walked
 	std::unordered_set<uint64_t> seen;
+	std::vector<uint64_t> hubs;
 	for (uint64_t id : p_ids) {
 		if (seen.count(id)) continue;
-		std::vector<uint64_t> comp = { id };
 		seen.insert(id);
-		for (size_t i = 0; i < comp.size(); i++) {
-			auto it = adj.find(comp[i]);
-			if (it == adj.end()) continue;
-			for (uint64_t n : it->second)
-				if (seen.insert(n).second) comp.push_back(n);
+		bool hub = parts[id].hub;
+		if (!hub) {
+			std::vector<uint64_t> comp = { id };
+			for (size_t i = 0; i < comp.size(); i++) {
+				auto it = adj.find(comp[i]);
+				if (it == adj.end()) continue;
+				for (uint64_t n : it->second)
+					if (rigid_edge(comp[i], n) && seen.insert(n).second) comp.push_back(n);
+			}
+			if (comp.size() > 1) {
+				make_assembly(comp, p_snaps);
+				continue;
+			}
 		}
-		if (comp.size() > 1) {
-			make_assembly(comp, p_snaps);
-			continue;
-		}
+		// A hub or a lone part keeps its own body: back in the space, at its snap pose.
+		drop_joints(id); // rebuilt below, once every island exists
+		if (hub) hubs.push_back(id);
 		RigidBody3D *b = rb(id);
 		const Snap &s = p_snaps.at(id);
 		parts[id].assembly = 0;
@@ -175,6 +211,93 @@ void BondServer::regroup(const std::vector<uint64_t> &p_ids, const std::unordere
 		b->set_linear_velocity(s.lin);
 		b->set_angular_velocity(s.ang);
 	}
+	for (uint64_t h : hubs) make_joints(h);
+}
+
+// Read the hub fields off the declaring child. Called for every part of a regroup: a part can stop being one.
+void BondServer::scan_hub(uint64_t p_part) {
+	Part &p = parts[p_part];
+	p.hub = false;
+	p.anchor = Transform3D();
+	p.limit_lower = -180.0f;
+	p.limit_upper = 180.0f;
+	p.motor_force = 20.0f;
+	Node *c = joint_declarer(rb(p_part));
+	if (!c) return;
+	Dictionary d = c->call("tk_joint");
+	p.hub = true;
+	if (d.has("anchor")) p.anchor = d["anchor"];
+	if (d.has("min")) p.limit_lower = d["min"];
+	if (d.has("max")) p.limit_upper = d["max"];
+	if (d.has("motor_force")) p.motor_force = d["motor_force"];
+	if (p.limit_upper < p.limit_lower) p.limit_upper = p.limit_lower;
+}
+
+// One hinge per neighbouring island, none twice. Built after every island exists, so parts[n].assembly is current.
+void BondServer::make_joints(uint64_t p_hub) {
+	RigidBody3D *hub = rb(p_hub);
+	auto it = adj.find(p_hub);
+	if (!hub || it == adj.end()) return;
+	const Part &p = parts[p_hub];
+	std::unordered_set<uint64_t> done;
+	for (uint64_t n : it->second) {
+		auto np = parts.find(n);
+		uint64_t island = np != parts.end() && np->second.assembly ? np->second.assembly : n;
+		RigidBody3D *body = rb(island);
+		if (island == p_hub || !body || !done.insert(island).second) continue;
+		HingeJoint3D *j = memnew(HingeJoint3D);
+		add_child(j);
+		Transform3D frame = hub->get_global_transform() * p.anchor;
+		j->set_global_transform(frame);
+		// Paths are relative to the joint, and assigning them caches each body's frame, so set the frame again after.
+		j->set_node_a(j->get_path_to(body));
+		j->set_node_b(j->get_path_to(hub));
+		if (p.limit_lower > -180.0f || p.limit_upper < 180.0f) {
+			j->set_flag(HingeJoint3D::FLAG_USE_LIMIT, true);
+			j->set_param(HingeJoint3D::PARAM_LIMIT_LOWER, p.limit_lower);
+			j->set_param(HingeJoint3D::PARAM_LIMIT_UPPER, p.limit_upper);
+		}
+		j->set_param(HingeJoint3D::PARAM_MOTOR_MAX_IMPULSE, p.motor_force);
+		j->set_global_transform(frame);
+		joints[p_hub].push_back({ island, j });
+	}
+}
+
+// Free immediately (never queue_free: the island a joint points at may be freed in this same call).
+void BondServer::drop_joints(uint64_t p_hub) {
+	auto it = joints.find(p_hub);
+	if (it == joints.end()) return;
+	for (const JointRec &r : it->second) {
+		if (!r.joint) continue;
+		remove_child(r.joint);
+		memdelete(r.joint);
+	}
+	joints.erase(it);
+}
+
+void BondServer::drop_joints_to(uint64_t p_island) {
+	for (auto it = joints.begin(); it != joints.end();) {
+		std::vector<JointRec> &recs = it->second;
+		for (size_t i = 0; i < recs.size();) {
+			if (recs[i].island != p_island) {
+				i++;
+				continue;
+			}
+			if (recs[i].joint) {
+				remove_child(recs[i].joint);
+				memdelete(recs[i].joint);
+			}
+			recs.erase(recs.begin() + i);
+		}
+		it = recs.empty() ? joints.erase(it) : std::next(it);
+	}
+}
+
+bool BondServer::rigid_edge(uint64_t p_a, uint64_t p_b) const {
+	auto a = parts.find(p_a), b = parts.find(p_b);
+	if (a == parts.end() || b == parts.end() || a->second.hub || b->second.hub) return false;
+	auto it = adj.find(p_a);
+	return it != adj.end() && std::find(it->second.begin(), it->second.end(), p_b) != it->second.end();
 }
 
 // Snapshot every part of the given bodies, tear their assemblies down, and regroup by the current bonds.
@@ -195,6 +318,7 @@ void BondServer::reweld(const std::vector<uint64_t> &p_ids) {
 			}
 			adj.erase(id);
 			parts.erase(id);
+			drop_joints(id);
 			continue;
 		}
 		snaps[id] = snap(id);
@@ -436,6 +560,15 @@ Dictionary BondServer::find_bond(RigidBody3D *p_body, float p_distance) {
 }
 
 void BondServer::sync() {
+	// A hub or island freed without a weld touching it leaves its joint behind; the joints map is the only
+	// record of it.
+	std::vector<uint64_t> stale;
+	for (const auto &kv : joints) {
+		bool dead = !rb(kv.first);
+		for (const JointRec &r : kv.second) dead = dead || !rb(r.island);
+		if (dead) stale.push_back(kv.first);
+	}
+	for (uint64_t h : stale) drop_joints(h);
 	std::vector<uint64_t> broken;
 	for (auto &[id, as] : assemblies) {
 		RigidBody3D *a = rb(id);
@@ -477,6 +610,9 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_bond_pairs", "parts"), &BondServer::get_bond_pairs);
 	ClassDB::bind_method(D_METHOD("get_part_transform", "part"), &BondServer::get_part_transform);
 	ClassDB::bind_method(D_METHOD("get_bond_count"), &BondServer::get_bond_count);
+	ClassDB::bind_method(D_METHOD("is_hub", "part"), &BondServer::is_hub);
+	ClassDB::bind_method(D_METHOD("get_joint_count"), &BondServer::get_joint_count);
+	ClassDB::bind_method(D_METHOD("get_joint", "hub"), &BondServer::get_joint);
 	ClassDB::bind_method(D_METHOD("find_bond", "body", "distance"), &BondServer::find_bond);
 	ClassDB::bind_method(D_METHOD("set_max_parts", "value"), &BondServer::set_max_parts);
 	ClassDB::bind_method(D_METHOD("get_max_parts"), &BondServer::get_max_parts);
