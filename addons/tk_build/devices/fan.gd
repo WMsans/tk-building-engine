@@ -10,6 +10,7 @@ extends TkDevice
 
 @export var thrust := 16.0 ## m/s^2 of the fan's own mass at a standstill (tuned: TotK sets it at runtime)
 @export var max_speed := 12.0 ## m/s along the axis at which the thrust is gone (tuned)
+@export var pilot_pull := 0.9 ## how far toward the mass centre a piloted build's fan pushes (TotK: 0.9)
 @export var drag := 0.5 ## sideways drag per (m/s)^2, capped at 100 m/s^2 (TotK's values)
 
 
@@ -24,6 +25,6 @@ func tk_tick(_dt: float) -> void:
 	if accel.length_squared() < 1e-8:
 		return # no power, no wind: TotK's fan returns here too, and a still build may sleep
 	if is_piloted():
-		at += ((island.global_position + state.center_of_mass) - at).limit_length(2.5) * 0.9
+		at += ((island.global_position + state.center_of_mass) - at).limit_length(2.5) * pilot_pull
 	island.sleeping = false
 	island.apply_force(accel * part.mass, at - island.global_position)

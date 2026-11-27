@@ -300,6 +300,8 @@ func mk2() -> void:
 	var d := body.global_position - a
 	print("  forward 2 s: moved %.2f m along -Z (%.2f sideways), up.y %.3f, player %.2f m from it" % [-d.z, absf(d.x), stick_part.global_basis.y.y, player.global_position.distance_to(body.global_position)])
 	check(-d.z > 2.0, "forward tips it nose down and it flies forward")
+	# a stick on one fan puts the weight off-centre: it must not hold the Mk2 at a lean that slides it sideways
+	check(rad_to_deg(atan2(absf(d.x), -d.z)) < 5.0, "it flies where its nose points (%.1f deg off)" % rad_to_deg(atan2(absf(d.x), -d.z)))
 	check(stick_part.global_basis.y.y > 0.75, "it stays within its tilt limit")
 	check(player.global_position.distance_to(body.global_position) < 2.0, "the rider stays on")
 	Input.action_release(&"move_forward")

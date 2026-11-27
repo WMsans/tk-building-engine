@@ -20,7 +20,10 @@ extends TkDevice
 @export var max_roll_rate := 1.0 ## rad/s
 @export var max_yaw_rate := 1.5 ## rad/s
 @export var strength := 6.0 ## 1/s: how hard each axis chases its rate, times how far the stick is pushed
-@export var level := 9.0 ## 1/s^2: the spring back toward upright; damped critically, as TotK's is
+@export var level := 9.0 ## 1/s^2: the spring back toward upright about the pitch axis; damped critically, as TotK's is
+@export var level_roll := 64.0 ## 1/s^2: the same about the roll axis, stiffer: with no roll input, an off-centre
+## weight (a stick on one fan) would hold the build at a lean, and the lean pushes it sideways (tuned: TotK sets
+## its level spring at runtime)
 @export var max_tilt := 35.0 ## degrees of nose up or down the stick will pitch to
 @export var max_angular_accel := 29.0 ## rad/s^2, TotK's cap
 
@@ -65,8 +68,8 @@ func _fly(dt: float) -> void:
 	var tilt := su.cross(up)
 	if tilt.length() > 1e-4:
 		tilt = tilt.normalized() * acos(clampf(su.dot(up), -1.0, 1.0))
-	var tilt_rate := w - up * w.dot(up)
-	a += tilt * level - tilt_rate * 2.0 * sqrt(level)
+	a += right * (tilt.dot(right) * level - w.dot(right) * 2.0 * sqrt(level))
+	a += flat * (tilt.dot(flat) * level_roll - w.dot(flat) * 2.0 * sqrt(level_roll))
 	island.sleeping = false
 	island.angular_velocity += a.limit_length(max_angular_accel) * dt
 

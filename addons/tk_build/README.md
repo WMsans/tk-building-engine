@@ -12,7 +12,7 @@ godot --headless --path ../.. --script res://tests/test_articulation.gd     # 73
 godot --headless --path ../.. --script res://tests/test_devices.gd          # 8 checks: wheel, fan, stabilizer
 godot --headless --path ../.. --script res://tests/test_devices_more.gd     # 32 checks: the rest of the Zonai set
 godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 17 behaviour checks
-godot --headless --path ../.. --script res://tests/test_ride.gd             # 36 checks: getting on, riding, flying, the seat, cars, the Mk2
+godot --headless --path ../.. --script res://tests/test_ride.gd             # 37 checks: getting on, riding, flying, the seat, cars, the Mk2
 godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
 ```
 
@@ -240,6 +240,9 @@ here the bond pairs are kept only as the graph that decides which parts are weld
   `|input| x strength x (input x max rate - current rate)`, with the strengths and rates divided by
   `exp(inertia x k)`; pitch stops at a tilt limit; a critically damped spring levels the build; the sum is
   applied as an angular acceleration capped at 29. So a Mk2 flies by tilting its fans' thrust.
+  Here the level spring is stiffer about roll than pitch (`level_roll`): the fan's 0.9 pull toward the mass
+  centre leaves a little torque when the weight is off-centre (the Mk2's stick sits on one fan), and a soft
+  roll spring let that hold the build at a lean that slid it sideways, about 11 degrees off its nose.
 - Not taken from the game: every number set in that runtime parameter struct (speeds, thrusts, rates,
   strengths, tilt limit), the inertia scaling, the homing cart and the cannon, which were not decompiled, and
   how TotK's fire heats a balloon (here: a burning flame emitter pointing up, within 2 m under it).
