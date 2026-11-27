@@ -9,8 +9,10 @@ Two pieces, both working on plain `RigidBody3D`s (no custom body type, no setup 
 ./build.sh                                                                  # godot-cpp on first run
 godot --headless --path ../.. --script res://tests/test_bond.gd             # 13 checks: welding, unbonding, the caps
 godot --headless --path ../.. --script res://tests/test_articulation.gd     # 73 checks: hubs, joints, limits, lead_body, forces, contacts
-godot --headless --path ../.. --script res://tests/test_devices.gd          # 7 checks: wheel, fan, stabilizer
+godot --headless --path ../.. --script res://tests/test_devices.gd          # 8 checks: wheel, fan, stabilizer
+godot --headless --path ../.. --script res://tests/test_devices_more.gd     # 32 checks: the rest of the Zonai set
 godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 17 behaviour checks
+godot --headless --path ../.. --script res://tests/test_ride.gd             # 36 checks: getting on, riding, flying, the seat, cars, the Mk2
 godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
 ```
 
@@ -47,9 +49,10 @@ Measured on a 10×10×10 cube of crates with 2700 bonds (`tests/bench_1000.gd`, 
 | bend under load | 0 | 0 | 1 mm |
 | glue one more part on / shake it off | 3.2 ms / 2.5 ms | 2.9 ms / 2.4 ms | — |
 
-Four hinged wheels on that build are five islands and four joints: +0.21 ms/frame settling (the motors keep the
+Four motored hinged hubs (`tests/hub.gd`) on that build are five islands and four joints: +0.21 ms/frame settling (the motors keep the
 build awake after it lands), and carrying is within noise. The four wheels hang 0.1 m clear of the floor, so that
-column measures the joints and the motors, not ground contact or traction.
+column measures the joints and the motors, not ground contact or traction. (The `Wheel` device no longer uses a
+hinge; see Devices.)
 All three columns were measured back to back in one session; the machine moves these by about 10% run to run.
 They are `template_debug` numbers: `build.sh` defaults to `optimize=none`.
 
@@ -69,6 +72,10 @@ Two costs had to be fixed to get here, both visible only at 1000 parts:
   regroup (a hub's own body never moves), so a carried build costs a hash lookup a frame.
 
 In the demo (`T` spawns the cube), the real renderer holds and spins the 1000-part cube at about 130 fps.
+Number keys spawn each device directly (the demo lists them on screen; `[` is a wheel); `]` spawns a car with four
+wheels and a steering stick (W/S drives, A/D steers); `M` spawns a Mk2, two fans and a stick: stand on it and
+it flies (W/S pitch it forward and back, A/D bank it into a turn, jump to get off); `Z` switches a build's devices on or off, aiming at the nearest part to the
+crosshair when the ray misses.
 
 **What a player could notice:**
 - Builds never flex or break under load. The joint version would bend slightly.
@@ -88,14 +95,41 @@ the bond.
 even before it has a joint. `max_parts` refuses the one bond that would pass it; `max_islands` refuses the
 whole batch, so a `bond_all` of two bonds where one would pass the cap adds neither.
 - `lead_body(part)` is the build's biggest island, and it is what `UltraHand` carries. A hub is the light thing at
-  the edge, so grabbing a wheel lifts the build it is bolted to, not the wheel.
+  the edge, so grabbing a hub lifts the build it is bolted to, not the hub.
 - A device gets two things and needs nothing else: `apply_at_part(body, part, force)` pushes on the body that
   simulates the part, at the part's own anchor; and the `part_contact(part, other, point, normal, impulse)` signal
   reports island contacts mapped back to the part that touched. Contacts are opt-in per part, with the
   `tk_contacts` metadata: with no part opted in nothing monitors and the pump returns before it walks anything.
-- `devices/` has one device per way a part can act: `Wheel` (a motor on its hinge), `Fan` (`apply_at_part`), and
-  `Stabilizer` (a levelling torque on the island). Each resolves its island every tick, so no device can hold a
-  body that the next weld frees.
+- `devices/` has one device per way a part can act. Each resolves its island from `body_of()` every tick, so no
+  device can hold a body that the next weld frees.
+
+## Devices
+
+Every device is a small `TkDevice` node under a part. `active` gates its tick and `tk_stop()` lets it let go
+(a wheel brakes); a game switches a build's devices with `build_hand.gd`'s Z, into which TotK's
+devices are wired already.
+
+| device | what it does (TotK node it follows) | path |
+|---|---|---|
+| `Wheel` | drives on the ground along its own rolling direction, and steers itself (`ExecuteFastWheelMotion`) | acts on the build |
+| `Fan` | thrust of its own mass along -Z, fading toward `max_speed`; sideways air drag (`ExecuteWindGeneratorApplyImpulse`) | acts on the build |
+| `Rocket` | thrust of its own mass along -Z, once, for `burn_time` (`ExecuteRocketMotion`) | acts on the build |
+| `Balloon` | lift of its own mass while a flame burns under it (`LiftFireArea`) | acts on the build |
+| `HoverStone` | holds the pose it was switched on in, position and rotation (`ExecuteFloatingStoneMotion`) | acts on the build |
+| `Stabilizer` | levels the build's up axis, except while a stick flies it (`ExecuteTiltingDoll`) | acts on the build |
+| `SteeringStick` | a seat: switches the build's devices on, hands wheels its input, flies the build's attitude (`ExecuteControlCombinedVehicle`) | drives |
+| `HomingCart` | drives at the nearest `tk_target` node (not decompiled) | drives |
+| `FlameEmitter` | sets fire: `ignited` per body in its cone, heats a Balloon above it; pushes nothing | events |
+| `Cannon` | spawns a projectile and takes the recoil | pushes others |
+| `TimeBomb` | radial impulse, then frees its part | pushes others |
+| `ShockEmitter` | electrifies: `shocked` per `tk_conductive` body on a timer; pushes nothing | events |
+| `Spring` | launches whatever touches it along its +Y, and its own build takes the reaction | reacts |
+| `BreakOnImpact` | unbonds its part when the build lands hard | reacts |
+
+Contacts are opt-in through the device, not the scene: `uses_contacts()` + `tk_contact()` makes the base set the
+part's `tk_contacts` meta and filter `part_contact` down to this part. `wants_contact(p)` widens that to the rest of
+its island (break-on-impact hears whatever part hit). `bodies_within(center, radius)` is the shared shape query the
+flame, shock and bomb devices use, deduped to one entry per body and skipping the part's own island.
 
 ## UltraHand
 
@@ -149,11 +183,75 @@ So TotK caps a build at 21 parts, and its bonds are pairwise between parts. This
 (`BondServer.max_parts`). The game's sounds (`Constraint_Creak_Bond_*`) suggest TotK uses physics constraints;
 here the bond pairs are kept only as the graph that decides which parts are welded together.
 
+**Vehicles and riding** (actor data in `Pack/Actor/*.pack.zs`: zstd with the `ZsDic` dictionaries, SARC, BYML):
+- A Zonai wheel (`SpObj_FastWheel_A_01`) is two 350 kg bodies: the bonded mount and a rounded puck, joined by a
+  sprung slider (`SliderSus`: travel 0..0.525, stiffness 1200, damping 50), not a hinge. It drives through
+  constraints **to the ground**, auto-connected on contact and dropped when contact is lost: `LinearMotor` (a
+  motor-only slider), `SideGrip` (a damper: lateral 22, yaw 5) and `ClampMotor` (a one-way ratchet against rolling
+  back). The cart, the slip board and the fan's `Spike` are the same idea: ground dampers, not friction.
+- **How the wheel drives** (`ExecuteFastWheelMotion`, the AI node `AI/SpObj_FastWheel_A_01.root.ainb` runs;
+  its update is `0x71022fa1b0`, the motion `0x71022fa3fc`, the steering angle `0x71022fc208`, decompiled with
+  Ghidra over that region only):
+  - Ground: of the wheel body's contacts, the one with the largest impulse x (normal . the wheel's suspension
+    axis). Drive direction = contact normal x **the wheel's own axle** (its mount's local X). Each wheel rolls its
+    own way; nothing lines wheels up with the stick, so a wheel mounted backwards drives backwards.
+  - Throttle comes from the build's control component, which the stick fills from the rider's input
+    (`ExecuteActorSpecialPartsControlStick`, `QueryRidableGetRiderInput`). With no controller the wheel runs at a
+    base speed; with one, the target lerps from base to top speed by input, negative reverses (speeds are km/h in
+    a runtime parameter struct, x 0.2777).
+  - Steering turns each wheel's constraint frame (a quaternion about the ground normal), not the build: wheels
+    ahead of the control centre (a point the controller publishes, else the build's mass centre) along the
+    control frame's forward turn one way, wheels behind it the other, scaled down near the centre; reversing
+    mixes in a second angle. Outer and inner wheels' target speeds are scaled 1 +/- |steer| x lateral offset.
+  - `SideGrip` (22, or 17 while drifting; yaw 5 or 2) and the motor force both scale with the suspension load.
+    Switched off, all three ground constraints are disabled and the non-rolling puck skids to a stop.
+- `Wheel` here follows that, without the second body: the wheel is welded, and a ray suspension plus forces at
+  the contact stand in for the constraints. Drive and grip push at the axle (the mount), capped by `max_accel`
+  and `friction` x load. Off, it brakes to 0, which is what the skidding puck amounts to. The demo wheel's cowl
+  marks which way it rolls. Not taken from the game: the speeds, steering angles and thresholds, which sit in
+  a parameter struct filled at runtime (`GamePhysicsGlobalParam/Default` ships empty), and the drift states.
+- Link's body (`Player.phive__CharacterMatterRigidBodyParam`) is 10 kg with `ContactMassScale` 0.1, against devices
+  of 100–2500 kg (stick 100, fan and rocket 300, cart 400, balloon 600, wheel 700, spring 1000, hover stone 2500):
+  he barely moves what he stands on. Here the demo player is on collision layer 2, which builds do not mask, so
+  builds hold him up without taking the push of a kinematic body. A `CharacterBody3D` in a game using this addon
+  needs the same: on its own layer, kept out of the builds' mask.
+- The steering stick is a seat (`RidableParam`: the rider is constrained to the stick, `IsIgnoreRiderMass` false).
+  Here `SteeringStick.read_input` takes the move keys only while a `CharacterBody3D` in the `tk_rider` group
+  stands on its build, and marks it with the `tk_seated` meta so the demo player stops walking while it drives.
+  A player that moves by writing its position passes through builds that ignore it: move it with
+  `move_and_slide()` (the demo's fly mode does).
+- **The other devices** (each one's AI graph names its native node; the node's update is vtable slot 26):
+  - Every device pushes with an **acceleration of its own mass**: the rocket multiplies its body's mass
+    (`0x71024353c4`), the fan adds `accel x dt` to its own body's velocity, or an impulse of `accel x dt x mass`
+    when piloted (`0x7102487104`). So a device brings its weight with its force, and the demo's devices carry
+    TotK's masses (fan and rocket 300, stick 100, cannon, flame and shock 100, balloon 600, bomb 300, hover
+    stone 2500, homing cart 3000 kg), at 1/100.
+  - Fan: thrust x (1 - speed along its axis / top speed)^p; drag -0.5 |v| v across its axis (capped at 100);
+    airflow its own build blocks, sampled at 9 points one per frame, takes 1/9 each; piloted, the push point
+    moves 0.9 of the way to the control centre (at most 2.5 m); a lone powered fan on the ground is pinned
+    by a `Spike` ground damper.
+  - Hover stone: records its transform when switched on and steers its velocity back to it, linear and angular.
+  - Stabilizer: works on the body's angular velocity, and does nothing while the build is piloted.
+  - Flame and shock emitters, and the balloon, have no motion node at all: fire, electricity and hot air are
+    the chemistry system's.
+- **How a stick flies a build** (`ExecuteControlCombinedVehicle`, `0x7102269ca4`; its debug line reads
+  `inertia(...) xz_vel_rate(...) maxvelPYR(...) strengthPYR(...)`): it commands turn rates per axis.
+  The first input pitches, the second both rolls and yaws, so steering banks; each is
+  `|input| x strength x (input x max rate - current rate)`, with the strengths and rates divided by
+  `exp(inertia x k)`; pitch stops at a tilt limit; a critically damped spring levels the build; the sum is
+  applied as an angular acceleration capped at 29. So a Mk2 flies by tilting its fans' thrust.
+- Not taken from the game: every number set in that runtime parameter struct (speeds, thrusts, rates,
+  strengths, tilt limit), the inertia scaling, the homing cart and the cannon, which were not decompiled, and
+  how TotK's fire heats a balloon (here: a burning flame emitter pointing up, within 2 m under it).
+
 ## Not ported
-- Zonai devices are the `devices/` trio (wheel, fan, stabilizer): content on top of `TkDevice`, not part of the
-  addon's core. Fuse is still missing.
+- The energy budget: no battery device, no charge that runs out. Devices run while `active`.
+- Construct head, hydrant/water, mirror/light beam, spikes and lights: content, not physics.
+- Fuse (merging a material into a part's mesh and mass).
 - Autobuild costs, and Autobuild using parts lying nearby.
 - Soft or rough bonds.
+- Fan airflow blocked by its own build, and the fan's ground pin.
+- Fire and electricity as damage: the emitters only report `ignited` and `shocked`.
 - The hologram preview.
 
 Add them on top of `UltraHand` when a game needs them. Not handled: a welded part removed from the tree

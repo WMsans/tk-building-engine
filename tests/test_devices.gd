@@ -40,23 +40,21 @@ func _initialize() -> void:
 	world.add_child(bonds)
 
 	print("wheel")
-	var car := part(Vector3(0, 0.5, 0))
 	var w: Wheel = load("res://addons/tk_build/devices/wheel.gd").new()
-	w.speed = 5.0
-	# in the air: a cube with a face on the floor cannot spin about its own Z
-	var wheel_part := part(Vector3(1.5, 1.5, 0), w)
-	for n in [car, wheel_part]: world.add_child(n)
+	var wheel_part := part(Vector3(-10, 0.5, 0), w) # a lone 1 m box as the wheel: axle along its Z
+	world.add_child(wheel_part)
 	await step(2)
-	check(bonds.is_hub(wheel_part), "the wheel part is a hub")
-	bonds.bond(wheel_part, car)
-	bonds.body_of(car).freeze = true
+	check(not bonds.is_hub(wheel_part), "a wheel is a plain part: it welds, it is not a hub")
 	await step(60)
-	check(absf(wheel_part.angular_velocity.z - 5.0) < 0.5, "the wheel spins up (%.2f rad/s)" % wheel_part.angular_velocity.z)
-	bonds.body_of(car).freeze = false
+	check(wheel_part.global_position.y > 0.53, "its suspension lifts it off the floor (y %.2f; one wheel carries it all and sags g / stiffness)" % wheel_part.global_position.y)
+	var roll := Vector3.UP.cross(wheel_part.global_basis.z) # ground normal x axle, as TotK rolls
+	check(wheel_part.linear_velocity.dot(roll) > 2.0, "switched on, it drives along its rolling direction (%.2f m/s)" % wheel_part.linear_velocity.dot(roll))
+	wheel_part.queue_free()
 
 	print("fan")
 	var fan_dev: Fan = load("res://addons/tk_build/devices/fan.gd").new()
-	fan_dev.force = 300.0
+	fan_dev.thrust = 150.0 # m/s^2 of the fan's own 1 kg
+	fan_dev.max_speed = 1e6 # no fade with speed, so the push over the second is thrust x fan mass / build mass
 	# in the air: on the floor, friction against a thrust vector that follows the build spins it out
 	var rig := part(Vector3(0, 3, 10))
 	var fan_part := part(Vector3(0, 3, 11), fan_dev)
@@ -68,13 +66,14 @@ func _initialize() -> void:
 	island.gravity_scale = 0.0 # free fall would otherwise reach the floor inside the measured window
 	await step(60)
 	var push := island.linear_velocity.dot(-fan_part.global_basis.z)
-	# force / mass over the measured second: a magnitude band, so the force's size is asserted, not just that it moved
-	var expected := fan_dev.force / island.mass * 60.0 / Engine.physics_ticks_per_second
+	# TotK's rule: an acceleration of the fan's own mass, shared by the build. A magnitude band, so the size is
+	# asserted, not just that it moved
+	var expected := fan_dev.thrust * fan_part.mass / island.mass * 60.0 / Engine.physics_ticks_per_second
 	check(absf(push - expected) < 0.1 * expected, "the fan pushes the build (%.2f m/s, expected ~%.2f)" % [push, expected])
 
 	print("fan wakes a settled build")
 	var lift: Fan = load("res://addons/tk_build/devices/fan.gd").new()
-	lift.force = 0.0 # no thrust yet: the build has to settle and fall asleep with the fan bolted on
+	lift.thrust = 0.0 # no thrust yet: the build has to settle and fall asleep with the fan bolted on
 	var sleeper := part(Vector3(20, 0.5, 0))
 	var lifter := part(Vector3(20, 1.5, 0), lift)
 	lifter.rotation_degrees.x = 90.0 # the fan's -Z then points up
@@ -85,13 +84,13 @@ func _initialize() -> void:
 	await step(120)
 	check(settled.sleeping, "the build settles asleep with the fan bolted to it")
 	var y0 := settled.global_position.y
-	lift.force = 60.0 # 2 kg: 60 N up against 19.6 N of gravity
+	lift.thrust = 60.0 # 60 m/s^2 of the fan's 1 kg, against the 2 kg build's 19.6 N of gravity
 	await step(30)
 	check(settled.global_position.y > y0 + 0.5, "the fan lifts a build that was asleep (%.2f m)" % (settled.global_position.y - y0))
 
 	print("a device that enters before the server")
 	var late: Fan = load("res://addons/tk_build/devices/fan.gd").new()
-	late.force = 20.0
+	late.thrust = 20.0
 	var chassis := part(Vector3(0, 3, 30))
 	var blower := part(Vector3(0, 3, 31), late)
 	bonds.remove_from_group(&"bond_server") # the device's _ready() finds no server to join

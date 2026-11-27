@@ -62,7 +62,7 @@ func _initialize() -> void:
 		var wheel_shape := CylinderShape3D.new() # a cylinder's axis is Y: turned a quarter about X it spins about Z
 		wheel_shape.radius = 0.5
 		wheel_shape.height = 0.2
-		var wheel_script: Script = load("res://addons/tk_build/devices/wheel.gd")
+		var wheel_script: Script = load("res://tests/hub.gd") # the Wheel device welds now; this measures hinged hubs
 		# Four separate bond() calls, each rewelding the whole 1004-part build (~3.2 ms, the glue row in the README):
 		# the +12 ms over `weld` is those four reweld passes, not the hinged wheels.
 		for c: Vector3i in [Vector3i(0, 0, 0), Vector3i(N - 1, 0, 0), Vector3i(0, 0, N - 1), Vector3i(N - 1, 0, N - 1)]:
@@ -78,6 +78,11 @@ func _initialize() -> void:
 			world.add_child(w)
 			bonds.bond(w, grid[c])
 			wheel_parts.append(w)
+		for w: RigidBody3D in wheel_parts: # motored, as the hinged Wheel device drove them
+			var j := bonds.get_joint(w)
+			j.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
+			j.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 40.0)
+			j.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, 6.0)
 		made = bonds.get_bond_count() # the four wheels are bonds too
 	print("%s: %d parts, %d bonds, built in %.1f ms" % [mode, grid.size() + wheel_parts.size(), made, (Time.get_ticks_usec() - t0) / 1000.0])
 	if mode == "hubs": # printed, never asserted: the reader has to check the islands, joints and rad/s lines below
