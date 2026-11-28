@@ -33,11 +33,14 @@ func _physics_process(dt: float) -> void:
 	var dir := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	var speed := 14.0 if Input.is_action_pressed(&"sprint") else 7.0
 	if fly:
-		var v := cam.global_basis * Vector3(dir.x, 0, dir.y) * speed * 2.0
-		v.y += Input.get_axis(&"descend", &"jump") * speed * 2.0
-		global_position += v * dt
+		velocity = cam.global_basis * Vector3(dir.x, 0, dir.y) * speed * 2.0
+		velocity.y += Input.get_axis(&"descend", &"jump") * speed * 2.0
+		# move_and_slide, not a position write: builds ignore the player's push, so only its own sweep stops it
+		move_and_slide()
 		velocity = Vector3.ZERO
 		return
+	if get_meta(&"tk_seated", -10) >= Engine.get_physics_frames() - 1:
+		dir = Vector2.ZERO # riding a steering stick: the move keys drive the build (jump still gets off)
 	var wish := global_basis * Vector3(dir.x, 0, dir.y).limit_length() * speed
 	velocity.x = move_toward(velocity.x, wish.x, 60.0 * dt)
 	velocity.z = move_toward(velocity.z, wish.z, 60.0 * dt)
