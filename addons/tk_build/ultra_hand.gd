@@ -199,6 +199,7 @@ func _hold() -> void:
 	held_island = bonds.body_of(part)
 	_gravity = body.gravity_scale
 	body.gravity_scale = 0.0
+	body.set_meta(&"tk_held", true) # a hover stone re-records its pose while carried
 	hold_rel = _frame().affine_inverse() * body.global_transform
 	_stuck = 0.0
 
@@ -206,6 +207,7 @@ func _hold() -> void:
 func _unhold() -> void:
 	if is_instance_valid(body):
 		body.gravity_scale = _gravity
+		body.remove_meta(&"tk_held")
 	body = null
 	held_island = null
 

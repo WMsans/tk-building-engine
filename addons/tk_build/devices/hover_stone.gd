@@ -14,9 +14,10 @@ var _holding := false
 
 
 func tk_tick(dt: float) -> void:
-	if not _holding:
+	if not _holding or island.has_meta(&"tk_held"): # carried by the hand: hold where it is let go
 		target = part.global_transform
 		_holding = true
+		return
 	var g := float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)) * island.gravity_scale
 	var want := (target.origin - part.global_position) * stiffness
 	var f := ((want - island.linear_velocity) * response + Vector3.UP * g) * island.mass

@@ -19,6 +19,7 @@ shape = SubResource("s1")
 [node name="Device" type="Node" parent="."]
 script = ExtResource("device")
 active = false
+auto_fire = true
 
 [node name="Glow" type="Node" parent="."]
 script = ExtResource("glow")

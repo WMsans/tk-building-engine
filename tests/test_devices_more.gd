@@ -96,12 +96,13 @@ func test_balloon() -> void:
 	b.lift = 30.0 # m/s^2 of its own 1 kg, against 9.8 of gravity
 	b.heat_rate = 4.0
 	var p := part(Vector3(0, 3, 0), b)
-	b.active = true
+	b.active = false # off: only fire heats it
 	var f := device("flame_emitter.gd")
 	f.active = false
 	var burner := part(Vector3(0, 1, 0), f) # below the balloon, pointing up
 	burner.rotation_degrees.x = 90.0
 	burner.freeze = true
+	burner.collision_layer = 0 # it only makes fire here, it must not shove the balloon
 	add([p, burner])
 	await step(2)
 	await step(30)
@@ -114,6 +115,44 @@ func test_balloon() -> void:
 	f.active = false
 	await step(60)
 	check(b.heat < 0.01 and p.linear_velocity.y < 0.0, "the fire out, it cools and sinks")
+
+	# switched on, it heats itself: nothing needs to be under it
+	b.active = true
+	p.global_position = Vector3(0, 3, 0)
+	p.linear_velocity = Vector3.ZERO
+	await step(45)
+	check(p.linear_velocity.y > 2.0, "switched on with no fire, it lifts by itself (%.2f m/s up)" % p.linear_velocity.y)
+	b.active = false
+
+	# the origin is the basket floor, so a burner standing in the basket is above it: it is still under the
+	# envelope, and the envelope is what the fire heats (TotK's LiftFireArea)
+	f.active = true
+	b.heat = 0.0
+	p.global_position = Vector3(0, 3, 0)
+	p.linear_velocity = Vector3.ZERO
+	burner.global_position = Vector3(0, 3.3, 0)
+	await step(45)
+	check(p.linear_velocity.y > 2.0, "a burner in the basket, above the origin, heats it too (%.2f m/s up)" % p.linear_velocity.y)
+
+	# the shipped tuning carries the smallest cargo the demo has: a 4 kg crate
+	await reset()
+	var bal := device("balloon.gd")
+	var fire := device("flame_emitter.gd")
+	var craft := part(Vector3(0, 50, 0), bal, 6.0) # the balloon's own mass
+	var crate := box(Vector3(0, 52.5, 0), 4.0)
+	var jet := part(Vector3(0, 49, 0), fire)
+	jet.rotation_degrees.x = 90.0
+	jet.freeze = true
+	jet.collision_layer = 0
+	bal.active = true
+	fire.active = true
+	bal.heat = 1.0 # already hot: this measures the lift, not the heating
+	add([craft, crate, jet])
+	bonds.bond_all([[craft, crate]])
+	await step(4)
+	var island := bonds.body_of(craft)
+	await step(60)
+	check(island.linear_velocity.y > 3.0, "a balloon and its burner carry a 4 kg crate (%.2f m/s up after 1 s)" % island.linear_velocity.y)
 
 func test_hover_stone() -> void:
 	print("hover stone")

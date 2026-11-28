@@ -7,8 +7,12 @@
 [sub_resource type="BoxShape3D" id="s1"]
 size = Vector3(0.8, 0.4, 0.8)
 
+[sub_resource type="PhysicsMaterial" id="rolls"]
+friction = 0.1
+
 [node name="HomingCart" type="RigidBody3D"]
 mass = 30
+physics_material_override = SubResource("rolls")
 
 [node name="Model" parent="." instance=ExtResource("model")]
 

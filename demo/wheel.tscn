@@ -39,3 +39,4 @@ mesh = SubResource("Mesh_cowl")
 
 [node name="Motor" type="Node" parent="."]
 script = ExtResource("wheel")
+active = false
