@@ -9,12 +9,17 @@ extends Node3D
 
 @export var hand: UltraHand
 @export var held_overlay: Material = preload("res://addons/tk_build/ultra_hand_glow.tres")
-@export var target_overlay: Material ## the bond target's build; TotK's behaviour unknown, so off by default
+## The build the glue would stick to. TotK tints it yellow (its UltraHandVoxelRendererParam colour, 5/5/1.5)
+## while the held build glows green.
+@export var target_overlay: Material = preload("res://addons/tk_build/ultra_hand_target.tres")
 
 @export_group("Glue preview")
-@export var glue_mesh: Mesh = _capsule()
+@export var glue_mesh: Mesh = _goo() ## 1 m tall, 1 m wide along Y (the node stretches it); UV2.x numbers the strands
 @export var glue_material: Material = preload("res://addons/tk_build/ultra_hand_glue.tres")
-@export var glue_radius := 0.08
+@export var glue_radius := 0.13
+## How far the goo runs on into each part. The default shader closes each end in a round dollop there, so
+## the part's own surface (a face, an edge, a corner) cuts it and decides where the glue visibly starts.
+@export var glue_embed := 0.2
 @export var glue_in_time := 1.667 ## SkeltalAnimeFrameIn 100, read as frames at 60 fps
 @export var glue_out_time := 1.0 ## SkeltalAnimeFrameOut 60
 @export_range(0, 1) var stretch_contraction := 0.15 ## StretchContractionRate: thinner when stretched
@@ -22,7 +27,7 @@ extends Node3D
 @export_group("Joint glue")
 enum JointVisibility { ALWAYS, WHILE_HOLDING, NEVER }
 @export var joint_mesh: Mesh = _sphere()
-@export var joint_material: Material = preload("res://addons/tk_build/ultra_hand_glue.tres")
+@export var joint_material: Material = preload("res://addons/tk_build/ultra_hand_joint.tres")
 @export var joint_size := 0.3
 @export var joint_visibility := JointVisibility.ALWAYS ## TotK's is unknown
 
@@ -54,7 +59,7 @@ func add_glue(a: RigidBody3D, b: RigidBody3D, point: Vector3, normal: Vector3) -
 	n.mesh = joint_mesh
 	n.material_override = joint_material
 	add_child(n)
-	var world := Transform3D(_basis_y(normal).scaled_local(Vector3(joint_size, joint_size * 0.5, joint_size)), point)
+	var world := Transform3D(_basis_y(normal).scaled_local(Vector3(joint_size, joint_size * 0.35, joint_size)), point)
 	_joints.append({node = n, a = a, b = b, local = hand.bonds.get_part_transform(a).affine_inverse() * world})
 	_bond_count = hand.bonds.get_bond_count()
 
@@ -118,9 +123,12 @@ func _update_glue(c: Dictionary, dt: float) -> void:
 	var stretch := clampf(gap / hand.bond_distance, 0.0, 1.0)
 	var r := glue_radius * _glue_alpha * lerpf(1.0, 1.0 - stretch_contraction, stretch)
 	var y: Vector3 = (_glue_ends[1] - from) if gap >= 0.001 else _glue_ends[2]
-	# the mesh is 1 m long along Y about its centre: put the centre halfway
-	glue_preview.global_transform = Transform3D(_basis_y(y).scaled_local(Vector3(2.0 * r, maxf(gap, 0.001), 2.0 * r)),
+	# the mesh is 1 m long along Y about its centre: centred on the gap, running glue_embed into each part
+	var span := maxf(gap + 2.0 * glue_embed, 0.001)
+	glue_preview.global_transform = Transform3D(_basis_y(y).scaled_local(Vector3(2.0 * r, span, 2.0 * r)),
 		(from + _glue_ends[1]) / 2.0)
+	glue_preview.set_instance_shader_parameter(&"stretch", stretch) # the default goo necks as it stretches
+	glue_preview.set_instance_shader_parameter(&"embed", glue_embed / span) # where the surfaces are along it
 
 
 func _update_joints(holding: bool) -> void:
@@ -152,11 +160,27 @@ static func _basis_y(y: Vector3) -> Basis:
 	return Basis(x, u, x.cross(u))
 
 
-static func _capsule() -> CapsuleMesh:
-	var m := CapsuleMesh.new()
-	m.radius = 0.5
-	m.height = 1.0
-	return m
+## The default glue body: a main column and `strands` thin strings, each a 1 m cylinder numbered in UV2.x
+## for the goo shader to shape (the strings are sized and placed there).
+static func _goo(strands := 2) -> ArrayMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.5
+	c.bottom_radius = 0.5
+	c.height = 1.0
+	c.radial_segments = 20
+	c.rings = 24 # the shader bends it along its length
+	c.cap_top = false # open ends: the goo flares onto the surfaces and fades into them, no flat discs
+	c.cap_bottom = false
+	var a := c.get_mesh_arrays()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for s in strands + 1:
+		for i: int in a[Mesh.ARRAY_INDEX]:
+			st.set_normal(a[Mesh.ARRAY_NORMAL][i])
+			st.set_uv(a[Mesh.ARRAY_TEX_UV][i])
+			st.set_uv2(Vector2(s, 0.0))
+			st.add_vertex(a[Mesh.ARRAY_VERTEX][i])
+	return st.commit()
 
 
 static func _sphere() -> SphereMesh:

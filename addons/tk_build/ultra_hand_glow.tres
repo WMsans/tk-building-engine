@@ -4,7 +4,7 @@
 
 [resource]
 shader = ExtResource("1")
-shader_parameter/color = Vector4(5, 5, 1.5, 1)
+shader_parameter/color = Vector4(0.5, 4, 1, 1)
 shader_parameter/lower_edge = 0.075
 shader_parameter/upper_edge = 0.5
-shader_parameter/threshold = 0.2
+shader_parameter/threshold = 0.1

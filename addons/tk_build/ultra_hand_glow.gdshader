@@ -1,7 +1,8 @@
-// UltraHandFx's default rim glow, laid over every mesh of the held build (material_overlay).
-// The defaults are TotK's UltraHandVoxelRendererParam (FresnelColor, FresnelLowerEdge/UpperEdge/Threshold).
-// The colour is HDR on purpose: with glow on in the Environment, it blooms. `threshold` as a floor on the
-// whole body's tint is our reading; how TotK combines it is unknown.
+// UltraHandFx's rim glow, laid over every mesh of a build (material_overlay): additive, a fresnel rim over a
+// faint tint of the whole body. The edges are TotK's UltraHandVoxelRendererParam (FresnelLowerEdge/UpperEdge);
+// `threshold` is the tint's floor (our reading of FresnelThreshold). ultra_hand_glow.tres (held: green) and
+// ultra_hand_target.tres (the glue target: TotK's FresnelColor 5/5/1.5, yellow) use it. The colour is HDR on
+// purpose: with glow on in the Environment, the rim blooms; color.a scales it all.
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_back;
 

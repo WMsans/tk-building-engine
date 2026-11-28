@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" load_steps=4 format=3]
+
+[ext_resource type="Shader" path="res://addons/tk_build/ultra_hand_glue.gdshader" id="1"]
+[ext_resource type="Shader" path="res://addons/tk_build/ultra_hand_xray.gdshader" id="2"]
+
+[sub_resource type="ShaderMaterial" id="xray"]
+render_priority = 2
+shader = ExtResource("2")
+
+[resource]
+render_priority = 1
+next_pass = SubResource("xray")
+shader = ExtResource("1")
+shader_parameter/bridge = false

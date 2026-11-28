@@ -106,6 +106,9 @@ func _initialize() -> void:
 	world.add_child(fx)
 	var glow := fx.held_overlay
 	check(glow != null, "a default rim glow material is set")
+	check(fx.target_overlay != null and fx.target_overlay != glow, "the glue target has its own default tint (TotK shows it)")
+	var default_target := fx.target_overlay
+	fx.target_overlay = null # the hold checks below look at the held build alone
 	check(hand.grab() and hand.get_held() == a, "grab a")
 	fx.update_fx(0.016)
 	check(mesh_of(a).material_overlay == glow, "the held part glows")
@@ -123,7 +126,7 @@ func _initialize() -> void:
 	fx.update_fx(0.016)
 	check(mesh_of(b).material_overlay == null and not mesh_of(b).has_meta(&"tk_fx_overlay"), "a part that left the held build stops glowing")
 	check(mesh_of(a).material_overlay == glow, "the held part still glows")
-	var target := StandardMaterial3D.new()
+	var target := default_target
 	fx.target_overlay = target
 	fx.update_fx(0.016)
 	check(not hand.get_bond_candidate().is_empty() and mesh_of(b).material_overlay == target, "the bond target gets target_overlay when set")
@@ -149,6 +152,19 @@ func _initialize() -> void:
 	check(fx.glue_preview.visible, "the preview shows while a bond is in reach")
 	for i in 10: fx.update_fx(0.2)
 	check(is_equal_approx(fx.get_glue_alpha(), 1.0), "fully in after glue_in_time")
+	var gap: float = hand.get_bond_candidate().from.distance_to(hand.get_bond_candidate().point)
+	var st: Variant = fx.glue_preview.get_instance_shader_parameter(&"stretch")
+	check(st != null and absf(st - gap / hand.bond_distance) < 0.01, "the goo shader hears how stretched it is (%s for a %.2f m gap)" % [st, gap])
+	var span := fx.glue_preview.global_transform.basis.y.length()
+	check(absf(span - (gap + 2.0 * fx.glue_embed)) < 0.01,
+		"the goo runs glue_embed into both parts, so any surface (face, edge, corner) cuts it (%.3f m)" % span)
+	var emb: Variant = fx.glue_preview.get_instance_shader_parameter(&"embed")
+	check(emb != null and absf(emb - fx.glue_embed / span) < 0.01, "the shader knows where the surfaces are (%s)" % emb)
+	var flat_caps := 0
+	for n: Vector3 in fx.glue_mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]:
+		if absf(n.y) > 0.99: flat_caps += 1
+	check(flat_caps == 0, "the goo is open-ended: no flat caps sitting on the surfaces (%d cap normals)" % flat_caps)
+	check(fx.joint_material != fx.glue_material, "joint glue has its own material (a splat, not the stretching goo)")
 	cam.position.x += 1.0 # carry a flush against b: no gap left
 	await step(30)
 	fx.update_fx(0.016)

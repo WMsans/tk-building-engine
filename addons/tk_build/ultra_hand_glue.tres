@@ -1,8 +1,8 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://addons/tk_build/ultra_hand_glue.gdshader" id="1"]
 
 [resource]
-albedo_color = Color(0.75, 0.95, 0.3, 1)
-roughness = 0.3
-emission_enabled = true
-emission = Color(0.6, 0.9, 0.2, 1)
-emission_energy_multiplier = 1.5
+render_priority = 1
+shader = ExtResource("1")
+shader_parameter/bridge = true

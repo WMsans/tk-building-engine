@@ -158,12 +158,12 @@ is a setting, so a toon or a realistic game can restyle it. An empty slot turns 
 
 | Setting | Default | What it does |
 |---|---|---|
-| `held_overlay` | `ultra_hand_glow.tres`: a fresnel rim in TotK's `UltraHandVoxelRendererParam` values (HDR colour 5, 5, 1.5; edges 0.075–0.5; floor 0.2) | laid over every mesh of the held build (`material_overlay`), and put back on release |
-| `target_overlay` | empty | the same, for the build the glue would stick to |
-| `glue_mesh`, `glue_material`, `glue_radius` | capsule, `ultra_hand_glue.tres`, 0.08 m | the glue preview stretched between the two contact points |
+| `held_overlay` | `ultra_hand_glow.tres`: a green fresnel rim over a faint tint (edges 0.075–0.5, TotK's) | laid over every mesh of the held build (`material_overlay`), and put back on release |
+| `target_overlay` | `ultra_hand_target.tres`: the same shader in TotK's yellow (`UltraHandVoxelRendererParam` 5, 5, 1.5), softened | the build the glue would stick to |
+| `glue_mesh`, `glue_material`, `glue_radius` | a column plus two strings, `ultra_hand_glue.tres` (the `ultra_hand_glue.gdshader` goo), 0.13 m | the glue preview between the two contact points: translucent goo that flares onto each surface, necks and sags as it stretches |
 | `glue_in_time`, `glue_out_time` | 1.667 s, 1.0 s | TotK's 100 / 60 frame fade in and out |
 | `stretch_contraction` | 0.15 | TotK's `StretchContractionRate`: the glue thins as the gap grows |
-| `joint_mesh`, `joint_material`, `joint_size` | squashed sphere, the glue material, 0.3 m | the blob left at each joint |
+| `joint_mesh`, `joint_material`, `joint_size` | squashed sphere, `ultra_hand_joint.tres` (a lumpy goo splat plus a faint see-through pass, so glue sealed between flush faces still shows), 0.3 m | the blob left at each joint |
 | `joint_visibility` | `ALWAYS` | or `WHILE_HOLDING` / `NEVER` (what TotK does here is unknown) |
 
 Joint blobs follow their build and disappear when the bond breaks, however it breaks. Bonds made in code
