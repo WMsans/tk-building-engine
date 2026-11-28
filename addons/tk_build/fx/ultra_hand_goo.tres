@@ -1,6 +1,6 @@
 [gd_resource type="PrimitiveMesh" script_class="GooMesh" load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://addons/tk_build/goo_mesh.gd" id="1"]
+[ext_resource type="Script" path="res://addons/tk_build/fx/goo_mesh.gd" id="1"]
 
 [resource]
 script = ExtResource("1")

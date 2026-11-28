@@ -2,18 +2,42 @@
 
 Two pieces, both working on plain `RigidBody3D`s (no custom body type, no setup on the bodies):
 
-- **`UltraHand`** (`ultra_hand.gd`, GDScript): the hand. Grab, carry, rotate, glue with face/axis snapping, unglue, blueprints.
-- **`BondServer`** (`src/bond_server.cpp`, GDExtension): the physics shortcut that makes 1000-part builds cheap (`max_parts`, default 1000).
+- **`UltraHand`** (`hand/ultra_hand.gd`, GDScript): the hand. Grab, carry, rotate, glue with face/axis snapping, unglue, blueprints.
+- **`BondServer`** (`native/src/bond_server.cpp` in the source repo, GDExtension): the physics shortcut that makes 1000-part builds cheap (`max_parts`, default 1000).
 
 ```
-./build.sh                                                                  # godot-cpp on first run
-godot --headless --path ../.. --script res://tests/test_bond.gd             # 13 checks: welding, unbonding, the caps
-godot --headless --path ../.. --script res://tests/test_articulation.gd     # 73 checks: hubs, joints, limits, lead_body, forces, contacts
-godot --headless --path ../.. --script res://tests/test_devices.gd          # 8 checks: wheel, fan, stabilizer
-godot --headless --path ../.. --script res://tests/test_devices_more.gd     # 32 checks: the rest of the Zonai set
-godot --headless --path ../.. --script res://tests/test_ultra_hand.gd       # 17 behaviour checks
-godot --headless --path ../.. --script res://tests/test_ride.gd             # 37 checks: getting on, riding, flying, the seat, cars, the Mk2
-godot --headless --fixed-fps 60 --path ../.. --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
+addons/tk_build/
+  tk_build.gdextension   loads bin/ (BondServer)
+  bin/                   the built library, from native/build.sh
+  hand/                  UltraHand
+  fx/                    UltraHandFx, GooMesh, its shaders and default materials
+  devices/               TkDevice and the Zonai devices
+```
+
+## Using it in another project
+
+1. In this repo, run `native/build.sh` (add `--release` for exports). It clones godot-cpp on first run and
+   writes the library into `addons/tk_build/bin/`. Build on each platform you ship; `bin/` is not committed.
+2. Copy `addons/tk_build/` into your project's `addons/`. There is no plugin to enable: the extension loads
+   itself and every class (`UltraHand`, `UltraHandFx`, `BondServer`, the devices) is a global `class_name`.
+3. Add a `BondServer` and an `UltraHand` to your scene and drive the hand from your own input
+   (`demo/build_hand.gd` is a full example). Nothing in the addon reads `InputMap` except
+   `SteeringStick.read_input`, which is off by default and uses `move_forward/back/left/right`.
+
+Requires Godot 4.7 (the demo and tests run on Jolt Physics). Keep your player's `CharacterBody3D` on its own collision layer
+(see "Vehicles and riding").
+
+## Tests (from the repo root)
+
+```
+native/build.sh                                                     # godot-cpp on first run
+godot --headless --path . --script res://tests/test_bond.gd         # 13 checks: welding, unbonding, the caps
+godot --headless --path . --script res://tests/test_articulation.gd # 73 checks: hubs, joints, limits, lead_body, forces, contacts
+godot --headless --path . --script res://tests/test_devices.gd      # 8 checks: wheel, fan, stabilizer
+godot --headless --path . --script res://tests/test_devices_more.gd # 32 checks: the rest of the Zonai set
+godot --headless --path . --script res://tests/test_ultra_hand.gd   # 17 behaviour checks
+godot --headless --path . --script res://tests/test_ride.gd         # 37 checks: getting on, riding, flying, the seat, cars, the Mk2
+godot --headless --fixed-fps 60 --path . --script res://tests/bench_1000.gd -- weld  # or -- hubs, -- joints
 ```
 
 A new script with a `class_name` is unknown to the tests until the global class cache is rebuilt: run
@@ -54,7 +78,7 @@ build awake after it lands), and carrying is within noise. The four wheels hang 
 column measures the joints and the motors, not ground contact or traction. (The `Wheel` device no longer uses a
 hinge; see Devices.)
 All three columns were measured back to back in one session; the machine moves these by about 10% run to run.
-They are `template_debug` numbers: `build.sh` defaults to `optimize=none`.
+They are `template_debug` numbers: `native/build.sh` defaults to `optimize=none`.
 
 Read these against the library before articulated islands, on the same machine: 6.5 ms to build the cube,
 0.13 ms/frame settling, 0.44 ms/frame carrying (a single run, against the 3-run medians above). Build got worse:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Build the tk_build GDExtension:  scons platform=linux arch=x86_64 target=template_debug  -> bin/"""
+"""Build the tk_build GDExtension:  scons platform=linux arch=x86_64 target=template_debug  -> addons/tk_build/bin/"""
 import os
 
 env = Environment()
@@ -7,4 +7,4 @@ SConscript(os.path.join("thirdparty", "godot-cpp", "SConstruct"), {"env": env, "
 env.Append(CPPPATH=["src"])
 env.VariantDir("build/obj", "src", duplicate=0)
 suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
-Default(env.SharedLibrary("bin/libtk_build" + suffix + env["SHLIBSUFFIX"], source=env.Glob("build/obj/*.cpp")))
+Default(env.SharedLibrary("../addons/tk_build/bin/libtk_build" + suffix + env["SHLIBSUFFIX"], source=env.Glob("build/obj/*.cpp")))

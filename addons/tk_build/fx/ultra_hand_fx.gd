@@ -8,14 +8,14 @@ extends Node3D
 ## UltraHand.save_blueprint reads it, so a build saved while held saves no glow.
 
 @export var hand: UltraHand
-@export var held_overlay: Material = preload("res://addons/tk_build/ultra_hand_glow.tres")
+@export var held_overlay: Material = preload("res://addons/tk_build/fx/ultra_hand_glow.tres")
 ## The build the glue would stick to. TotK tints it yellow (its UltraHandVoxelRendererParam colour, 5/5/1.5)
 ## while the held build glows green.
-@export var target_overlay: Material = preload("res://addons/tk_build/ultra_hand_target.tres")
+@export var target_overlay: Material = preload("res://addons/tk_build/fx/ultra_hand_target.tres")
 
 @export_group("Glue preview")
-@export var glue_mesh: Mesh = preload("res://addons/tk_build/ultra_hand_goo.tres") ## a GooMesh: 1 m along Y, stretched by the node
-@export var glue_material: Material = preload("res://addons/tk_build/ultra_hand_glue.tres")
+@export var glue_mesh: Mesh = preload("res://addons/tk_build/fx/ultra_hand_goo.tres") ## a GooMesh: 1 m along Y, stretched by the node
+@export var glue_material: Material = preload("res://addons/tk_build/fx/ultra_hand_glue.tres")
 @export var glue_radius := 0.13
 ## How far the goo runs on into each part. The default shader closes each end in a round dollop there, so
 ## the part's own surface (a face, an edge, a corner) cuts it and decides where the glue visibly starts.
@@ -26,8 +26,8 @@ extends Node3D
 
 @export_group("Joint glue")
 enum JointVisibility { ALWAYS, WHILE_HOLDING, NEVER }
-@export var joint_mesh: Mesh = preload("res://addons/tk_build/ultra_hand_blob.tres")
-@export var joint_material: Material = preload("res://addons/tk_build/ultra_hand_joint.tres")
+@export var joint_mesh: Mesh = preload("res://addons/tk_build/fx/ultra_hand_blob.tres")
+@export var joint_material: Material = preload("res://addons/tk_build/fx/ultra_hand_joint.tres")
 @export var joint_size := 0.3
 @export var joint_visibility := JointVisibility.ALWAYS ## TotK's is unknown
 
