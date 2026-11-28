@@ -88,5 +88,49 @@ func _initialize() -> void:
 	gm.remove_meta(&"tk_fx_overlay")
 	hand.release()
 
+	# back to two loose boxes, 1 m apart
+	bonds.unbond(a)
+	await step(1)
+	for p: RigidBody3D in [a, b]:
+		p.linear_velocity = Vector3.ZERO
+		p.angular_velocity = Vector3.ZERO
+	a.global_transform = Transform3D(Basis(), Vector3(0, 0.5, 0))
+	b.global_transform = Transform3D(Basis(), Vector3(2, 0.5, 0))
+	await step(5)
+
+	print("rim glow")
+	var game_overlay := StandardMaterial3D.new() # the game's own overlay on a
+	mesh_of(a).material_overlay = game_overlay
+	var fx := UltraHandFx.new()
+	fx.hand = hand
+	world.add_child(fx)
+	var glow := fx.held_overlay
+	check(glow != null, "a default rim glow material is set")
+	check(hand.grab() and hand.get_held() == a, "grab a")
+	fx.update_fx(0.016)
+	check(mesh_of(a).material_overlay == glow, "the held part glows")
+	check(mesh_of(b).material_overlay == null, "a part not held does not")
+	hand.release()
+	fx.update_fx(0.016)
+	check(mesh_of(a).material_overlay == game_overlay and not mesh_of(a).has_meta(&"tk_fx_overlay"),
+		"release puts the game's own overlay back, no meta left")
+	hand.grab()
+	await step(10)
+	hand.bond()
+	fx.update_fx(0.016)
+	check(mesh_of(b).material_overlay == glow, "a part glued on mid-hold glows too")
+	hand.unbond()
+	fx.update_fx(0.016)
+	check(mesh_of(b).material_overlay == null and not mesh_of(b).has_meta(&"tk_fx_overlay"), "a part that left the held build stops glowing")
+	check(mesh_of(a).material_overlay == glow, "the held part still glows")
+	var target := StandardMaterial3D.new()
+	fx.target_overlay = target
+	fx.update_fx(0.016)
+	check(not hand.get_bond_candidate().is_empty() and mesh_of(b).material_overlay == target, "the bond target gets target_overlay when set")
+	hand.release()
+	fx.update_fx(0.016)
+	check(mesh_of(b).material_overlay == null and mesh_of(a).material_overlay == game_overlay, "no hold, no candidate: both restored")
+	fx.target_overlay = null
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
