@@ -1,6 +1,6 @@
 class_name BuildHand
 extends UltraHand
-## Player input for the UltraHand node (project InputMap actions), plus the glue preview line.
+## Player input for the UltraHand node (project InputMap actions). The glow and glue are UltraHandFx's (`fx`).
 ## HELP lists the bindings for the HUD: [actions, what they do]; the keys come from the InputMap.
 
 const HELP := [
@@ -21,29 +21,30 @@ const HELP := [
 	[[&"free_mouse"], "free the mouse"],
 ]
 
-@export var glue: MeshInstance3D ## its mesh must be an ImmediateMesh
+@export var fx: UltraHandFx ## draws the glow and the glue; the car and the Mk2 report their joints to it
 @export var build_parent: Node ## where autobuilt parts go
 @export var crate: PackedScene ## the part T stacks into a 10x10x10 cube
 
-## One entry per Zonai device, spawned by its own key. Colours only distinguish them in the demo. `mass` is
-## TotK's for the device (SpObj_*_Physical RigidBodyEntityParam), at 1/100 to suit the demo's small parts:
-## TotK's devices push with an acceleration of their own mass, so the ratios decide what a build can lift.
+## One entry per Zonai device, spawned by its own key. Each scene (demo/devices/) is a Blender model from
+## tools/make_device_models.py with its device script and TotK's mass for it (SpObj_*_Physical
+## RigidBodyEntityParam), at 1/100 to suit the demo's small parts: TotK's devices push with an acceleration of
+## their own mass, so the ratios decide what a build can lift. The shape shows which way it works.
 const WHEEL := preload("res://demo/wheel.tscn")
 
 const DEVICES := [
-	{"name": "fan", "script": "res://addons/tk_build/devices/fan.gd", "action": &"device_1", "color": Color(0.55, 0.75, 1.0), "mass": 3.0},
-	{"name": "rocket", "script": "res://addons/tk_build/devices/rocket.gd", "action": &"device_2", "color": Color(0.9, 0.35, 0.25), "mass": 3.0},
-	{"name": "balloon", "script": "res://addons/tk_build/devices/balloon.gd", "action": &"device_3", "color": Color(0.85, 0.8, 0.5), "mass": 6.0},
-	{"name": "hover stone", "script": "res://addons/tk_build/devices/hover_stone.gd", "action": &"device_4", "color": Color(0.7, 0.7, 0.8), "mass": 25.0},
-	{"name": "spring", "script": "res://addons/tk_build/devices/spring.gd", "action": &"device_5", "color": Color(0.5, 0.8, 0.4), "mass": 10.0},
-	{"name": "time bomb", "script": "res://addons/tk_build/devices/time_bomb.gd", "action": &"device_6", "color": Color(0.2, 0.2, 0.25), "mass": 3.0},
-	{"name": "cannon", "script": "res://addons/tk_build/devices/cannon.gd", "action": &"device_7", "color": Color(0.35, 0.35, 0.4), "mass": 1.0},
-	{"name": "shock emitter", "script": "res://addons/tk_build/devices/shock_emitter.gd", "action": &"device_8", "color": Color(0.95, 0.9, 0.3), "mass": 1.0},
-	{"name": "flame emitter", "script": "res://addons/tk_build/devices/flame_emitter.gd", "action": &"device_9", "color": Color(0.95, 0.55, 0.2), "mass": 1.0},
-	{"name": "homing cart", "script": "res://addons/tk_build/devices/homing_cart.gd", "action": &"device_0", "color": Color(0.6, 0.5, 0.9), "mass": 30.0},
-	{"name": "steering stick", "script": "res://addons/tk_build/devices/steering_stick.gd", "action": &"device_minus", "color": Color(0.4, 0.9, 0.7), "mass": 1.0},
+	{"name": "fan", "scene": "res://demo/devices/fan.tscn", "action": &"device_1"},
+	{"name": "rocket", "scene": "res://demo/devices/rocket.tscn", "action": &"device_2"},
+	{"name": "balloon", "scene": "res://demo/devices/balloon.tscn", "action": &"device_3"},
+	{"name": "hover stone", "scene": "res://demo/devices/hover_stone.tscn", "action": &"device_4"},
+	{"name": "spring", "scene": "res://demo/devices/spring.tscn", "action": &"device_5"},
+	{"name": "time bomb", "scene": "res://demo/devices/time_bomb.tscn", "action": &"device_6"},
+	{"name": "cannon", "scene": "res://demo/devices/cannon.tscn", "action": &"device_7"},
+	{"name": "shock emitter", "scene": "res://demo/devices/shock_emitter.tscn", "action": &"device_8"},
+	{"name": "flame emitter", "scene": "res://demo/devices/flame_emitter.tscn", "action": &"device_9"},
+	{"name": "homing cart", "scene": "res://demo/devices/homing_cart.tscn", "action": &"device_0"},
+	{"name": "steering stick", "scene": "res://demo/devices/steering_stick.tscn", "action": &"device_minus"},
 	{"name": "wheel", "scene": "res://demo/wheel.tscn", "action": &"device_wheel"},
-	{"name": "break on impact", "script": "res://addons/tk_build/devices/break_on_impact.gd", "action": &"device_equal", "color": Color(0.8, 0.3, 0.5), "mass": 1.0},
+	{"name": "break on impact", "scene": "res://demo/devices/break_on_impact.tscn", "action": &"device_equal"},
 ]
 
 var blueprint := {}
@@ -94,15 +95,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 
 func _process(_dt: float) -> void:
-	var im := glue.mesh as ImmediateMesh
-	im.clear_surfaces()
 	candidate = get_bond_candidate()
-	if candidate.is_empty():
-		return
-	im.surface_begin(Mesh.PRIMITIVE_LINES)
-	im.surface_add_vertex(candidate.from)
-	im.surface_add_vertex(candidate.point)
-	im.surface_end()
 
 
 func _ahead(dist: float) -> Transform3D:
@@ -110,28 +103,7 @@ func _ahead(dist: float) -> Transform3D:
 
 
 func _spawn_device(at: Transform3D, info: Dictionary) -> void:
-	var b: RigidBody3D
-	if info.has("scene"):
-		b = load(info.scene).instantiate()
-	else:
-		b = RigidBody3D.new()
-		b.mass = info.get("mass", 1.0)
-		var cs := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(0.8, 0.8, 0.8)
-		cs.shape = shape
-		b.add_child(cs)
-		var mesh := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(0.8, 0.8, 0.8)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = info.color
-		box.material = mat
-		mesh.mesh = box
-		b.add_child(mesh)
-		var dev: TkDevice = load(info.script).new()
-		dev.active = info.name == "steering stick" # the rest wait for a switch, as they do in the game
-		b.add_child(dev)
+	var b := load(info.scene).instantiate() as RigidBody3D # the stick starts on; the rest wait for a switch, as in the game
 	build_parent.add_child(b)
 	b.global_transform = at
 	last_device = b
@@ -157,6 +129,10 @@ func _spawn_car(at: Transform3D) -> void:
 			w.global_transform = Transform3D(Basis(Vector3.UP, PI / 2.0), at.origin + Vector3(x, -0.5, z))
 			pairs.append([chassis, w])
 	bonds.bond_all(pairs)
+	for pair: Array in pairs: # glue where each wheel's inner face meets the chassis side (wheels sit on world axes)
+		var w: RigidBody3D = pair[1]
+		var off := w.global_position - at.origin
+		fx.add_glue(chassis, w, at.origin + Vector3(signf(off.x) * 0.5, -0.5, off.z), Vector3(signf(off.x), 0, 0))
 	last_device = null
 	last_action = "spawned a car - W/S drives, A/D steers"
 
@@ -178,6 +154,8 @@ func _spawn_mk2(at: Transform3D) -> void:
 		if c is SteeringStick:
 			c.read_input = true
 	bonds.bond_all([[fans[0], fans[1]], [fans[1], stick_part]])
+	fx.add_glue(fans[0], fans[1], at * Vector3.ZERO, at.basis.x)
+	fx.add_glue(fans[1], stick_part, at * Vector3(0.45, 0.4, 0.0), at.basis.y)
 	last_device = null
 	last_action = "spawned a Mk2 - stand on it to fly (W/S pitch, A/D turn, jump off)"
 

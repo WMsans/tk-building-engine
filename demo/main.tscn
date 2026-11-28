@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://demo/player.gd" id="player"]
 [ext_resource type="Script" path="res://demo/build_hand.gd" id="hand"]
 [ext_resource type="Script" path="res://demo/hud.gd" id="hud"]
+[ext_resource type="Script" path="res://addons/tk_build/ultra_hand_fx.gd" id="fx"]
 [ext_resource type="PackedScene" path="res://demo/plank.tscn" id="plank"]
 [ext_resource type="PackedScene" path="res://demo/crate.tscn" id="crate"]
 [ext_resource type="PackedScene" path="res://demo/wheel.tscn" id="wheel"]
@@ -37,13 +38,6 @@ size = Vector3(200, 1, 200)
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
 radius = 0.4
 height = 1.7
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_glue"]
-shading_mode = 0
-albedo_color = Color(0.4, 1, 0.5, 1)
-no_depth_test = true
-
-[sub_resource type="ImmediateMesh" id="ImmediateMesh_glue"]
 
 [sub_resource type="SystemFont" id="SystemFont_mono"]
 font_names = PackedStringArray("monospace")
@@ -129,17 +123,17 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.65, 0)
 current = true
 fov = 80.0
 
-[node name="Hand" type="Node3D" parent="Player" node_paths=PackedStringArray("bonds", "camera", "glue", "build_parent")]
+[node name="Hand" type="Node3D" parent="Player" node_paths=PackedStringArray("bonds", "camera", "fx", "build_parent")]
 script = ExtResource("hand")
 bonds = NodePath("../../Bonds")
 camera = NodePath("../Camera3D")
-glue = NodePath("../../Glue")
+fx = NodePath("../../Fx")
 build_parent = NodePath("../../Parts")
 crate = ExtResource("crate")
 
-[node name="Glue" type="MeshInstance3D" parent="."]
-mesh = SubResource("ImmediateMesh_glue")
-material_override = SubResource("StandardMaterial3D_glue")
+[node name="Fx" type="Node3D" parent="." node_paths=PackedStringArray("hand")]
+script = ExtResource("fx")
+hand = NodePath("../Player/Hand")
 
 [node name="HUD" type="CanvasLayer" parent="." node_paths=PackedStringArray("hand")]
 script = ExtResource("hud")

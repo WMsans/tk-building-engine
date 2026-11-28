@@ -6,7 +6,14 @@ extends Node
 ## `active` gates tk_tick; switching it off calls tk_stop once, so a motor can let go. A device that reacts to
 ## contacts overrides uses_contacts() and tk_contact(); the part opts into the server's contact pump for it.
 
-@export var active := true
+signal active_changed(on: bool) ## for a game's art: light up, spin, animate
+
+@export var active := true:
+	set(v):
+		if v == active:
+			return
+		active = v
+		active_changed.emit(v)
 
 var part: RigidBody3D
 var bonds: BondServer

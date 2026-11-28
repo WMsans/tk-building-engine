@@ -1,0 +1,25 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://demo/devices/models/rocket.glb" id="model"]
+[ext_resource type="Script" path="res://addons/tk_build/devices/rocket.gd" id="device"]
+[ext_resource type="Script" path="res://demo/devices/device_glow.gd" id="glow"]
+
+[sub_resource type="CylinderShape3D" id="s1"]
+radius = 0.17
+height = 0.75
+
+[node name="Rocket" type="RigidBody3D"]
+mass = 3
+
+[node name="Model" parent="." instance=ExtResource("model")]
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, -0.025)
+shape = SubResource("s1")
+
+[node name="Device" type="Node" parent="."]
+script = ExtResource("device")
+active = false
+
+[node name="Glow" type="Node" parent="."]
+script = ExtResource("glow")

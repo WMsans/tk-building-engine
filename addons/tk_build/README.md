@@ -148,6 +148,32 @@ only when the grab point has been stuck more than `cancel_distance` from the han
 fast mouse flick doesn't drop a big build.
 Per-body opt-outs (metadata, any value): `tk_no_grab`, `tk_no_bond`, `tk_no_align`.
 
+Signals: `bonded(part, other, point, normal)` fires after `bond()` welds. Each device fires
+`TkDevice.active_changed(on)` when it is switched on or off, so a game's art can light up or animate.
+
+## Visual feedback (`UltraHandFx`)
+
+Add an `UltraHandFx` node and set its `hand`. It shows what the hand is doing, the way TotK does. Every look
+is a setting, so a toon or a realistic game can restyle it. An empty slot turns that effect off.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `held_overlay` | `ultra_hand_glow.tres`: a green fresnel rim over a faint tint (edges 0.075–0.5, TotK's) | laid over every mesh of the held build (`material_overlay`), and put back on release |
+| `target_overlay` | `ultra_hand_target.tres`: the same shader in TotK's yellow (`UltraHandVoxelRendererParam` 5, 5, 1.5), softened | the build the glue would stick to |
+| `glue_mesh`, `glue_material`, `glue_radius` | a column plus two strings, `ultra_hand_glue.tres` (the `ultra_hand_glue.gdshader` goo), 0.13 m | the glue preview between the two contact points: translucent goo that flares onto each surface, necks and sags as it stretches |
+| `glue_in_time`, `glue_out_time` | 1.667 s, 1.0 s | TotK's 100 / 60 frame fade in and out |
+| `stretch_contraction` | 0.15 | TotK's `StretchContractionRate`: the glue thins as the gap grows |
+| `joint_mesh`, `joint_material`, `joint_size` | squashed sphere, `ultra_hand_joint.tres` (a lumpy goo splat; between two flush faces it is sealed inside, as real glue would be), 0.3 m | the blob left at each joint |
+| `joint_visibility` | `ALWAYS` | or `WHILE_HOLDING` / `NEVER` (what TotK does here is unknown) |
+
+Joint blobs follow their build and disappear when the bond breaks, however it breaks. Bonds made in code
+get a blob only if the code reports one with `add_glue(a, b, point, normal)`. The blobs are children of the
+fx node, never of your parts, so blueprints never carry them. A build saved while held saves no glow either.
+
+The demo's devices are scenes in `demo/devices/` built from Blender models. Run
+`blender -b --factory-startup --python tools/make_device_models.py` to rebuild them. Each shape points the
+way its device works. `device_glow.gd` lights the `Marking*` meshes while the device is on.
+
 ## What the analysis of the game found
 
 Target: `exefs/main` (the ARM64 NSO, v1.2.1 update build). `tools/nso2elf.py` turns it into an ELF for
