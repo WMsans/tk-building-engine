@@ -71,7 +71,6 @@ func test_rocket() -> void:
 	await reset()
 	var r := device("rocket.gd")
 	r.thrust = 20.0 # m/s^2 of its own 1 kg
-	r.burn_time = 0.5
 	var p := part(Vector3(0, 3, 0), r)
 	p.gravity_scale = 0.0
 	p.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -79,13 +78,16 @@ func test_rocket() -> void:
 	add([p])
 	await step(2)
 	var fwd := -p.global_basis.z
-	await step(20) # 0.33 s of the 0.5 s burn
+	await step(20) # 0.33 s
 	var v := p.linear_velocity.dot(fwd)
 	check(v > 5.0, "the rocket thrusts along its -Z (%.2f m/s)" % v)
-	await step(30) # past burnout
-	var v_after := p.linear_velocity.dot(fwd)
+	await step(120) # 2 s more: no burnout
+	check(p.linear_velocity.dot(fwd) > v + 15.0, "it keeps thrusting past 2 s (%.2f m/s)" % p.linear_velocity.dot(fwd))
+	r.active = false
+	await step(2)
+	var v_off := p.linear_velocity.dot(fwd)
 	await step(30)
-	check(absf(p.linear_velocity.dot(fwd) - v_after) < 0.2, "it cuts out when the burn ends")
+	check(absf(p.linear_velocity.dot(fwd) - v_off) < 0.2, "only switching it off stops the thrust")
 
 func test_balloon() -> void:
 	print("balloon")

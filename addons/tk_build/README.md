@@ -113,7 +113,7 @@ devices are wired already.
 |---|---|---|
 | `Wheel` | drives on the ground along its own rolling direction, and steers itself (`ExecuteFastWheelMotion`) | acts on the build |
 | `Fan` | thrust of its own mass along -Z, fading toward `max_speed`; sideways air drag (`ExecuteWindGeneratorApplyImpulse`) | acts on the build |
-| `Rocket` | thrust of its own mass along -Z, once, for `burn_time` (`ExecuteRocketMotion`) | acts on the build |
+| `Rocket` | thrust of its own mass along -Z for as long as it is on (`ExecuteRocketMotion` without its burn limit) | acts on the build |
 | `Balloon` | lift of its own mass while a flame burns under it (`LiftFireArea`) | acts on the build |
 | `HoverStone` | holds the pose it was switched on in, position and rotation (`ExecuteFloatingStoneMotion`) | acts on the build |
 | `Stabilizer` | levels the build's up axis, except while a stick flies it (`ExecuteTiltingDoll`) | acts on the build |
