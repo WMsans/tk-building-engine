@@ -5,6 +5,8 @@ extends Node3D
 ## Defaults are the game's shipped values (see README). Per-body opt-outs (metadata, any value):
 ## tk_no_grab (AcceptUltraHand=false), tk_no_bond (IgnoreBondConnection), tk_no_align (IgnoreBondConnectAngleAlign).
 
+signal bonded(part: RigidBody3D, other: RigidBody3D, point: Vector3, normal: Vector3) ## after a weld by bond()
+
 @export var bonds: BondServer
 @export var camera: Camera3D
 @export var max_grab_distance := 30.0
@@ -99,6 +101,8 @@ func bond() -> bool:
 	_unhold()
 	var ok := bonds.bond(c.part, c.other)
 	_hold()
+	if ok:
+		bonded.emit(c.part, c.other, c.point, c.normal)
 	return ok
 
 
@@ -123,6 +127,10 @@ func save_blueprint(p: RigidBody3D) -> Dictionary:
 			dup.gravity_scale = _gravity
 		dup.transform = Transform3D()
 		_own(dup, dup)
+		for g: GeometryInstance3D in dup.find_children("*", "GeometryInstance3D", true, false):
+			if g.has_meta(&"tk_fx_overlay"): # UltraHandFx's glow: put back what the part had
+				g.material_overlay = g.get_meta(&"tk_fx_overlay")[0]
+				g.remove_meta(&"tk_fx_overlay")
 		var scene := PackedScene.new()
 		scene.pack(dup)
 		dup.free()
