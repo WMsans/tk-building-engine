@@ -163,7 +163,7 @@ is a setting, so a toon or a realistic game can restyle it. An empty slot turns 
 | `glue_mesh`, `glue_material`, `glue_radius` | a column plus two strings, `ultra_hand_glue.tres` (the `ultra_hand_glue.gdshader` goo), 0.13 m | the glue preview between the two contact points: translucent goo that flares onto each surface, necks and sags as it stretches |
 | `glue_in_time`, `glue_out_time` | 1.667 s, 1.0 s | TotK's 100 / 60 frame fade in and out |
 | `stretch_contraction` | 0.15 | TotK's `StretchContractionRate`: the glue thins as the gap grows |
-| `joint_mesh`, `joint_material`, `joint_size` | squashed sphere, `ultra_hand_joint.tres` (a lumpy goo splat plus a faint see-through pass, so glue sealed between flush faces still shows), 0.3 m | the blob left at each joint |
+| `joint_mesh`, `joint_material`, `joint_size` | squashed sphere, `ultra_hand_joint.tres` (a lumpy goo splat; between two flush faces it is sealed inside, as real glue would be), 0.3 m | the blob left at each joint |
 | `joint_visibility` | `ALWAYS` | or `WHILE_HOLDING` / `NEVER` (what TotK does here is unknown) |
 
 Joint blobs follow their build and disappear when the bond breaks, however it breaks. Bonds made in code

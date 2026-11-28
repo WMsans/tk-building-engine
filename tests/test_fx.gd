@@ -164,6 +164,7 @@ func _initialize() -> void:
 	for n: Vector3 in fx.glue_mesh.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]:
 		if absf(n.y) > 0.99: flat_caps += 1
 	check(flat_caps == 0, "the goo is open-ended: no flat caps sitting on the surfaces (%d cap normals)" % flat_caps)
+	check(fx.joint_material.next_pass == null, "joint glue draws no see-through pass: glue never shows behind a part")
 	check(fx.joint_material != fx.glue_material, "joint glue has its own material (a splat, not the stretching goo)")
 	cam.position.x += 1.0 # carry a flush against b: no gap left
 	await step(30)
