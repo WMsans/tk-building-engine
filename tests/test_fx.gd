@@ -132,5 +132,63 @@ func _initialize() -> void:
 	check(mesh_of(b).material_overlay == null and mesh_of(a).material_overlay == game_overlay, "no hold, no candidate: both restored")
 	fx.target_overlay = null
 
+	print("glue preview")
+	fx.set_process(false) # the test drives update_fx itself, with exact steps
+	fx.update_fx(10.0) # nothing held: fade any leftover glue out
+	bonds.unbond(a)
+	for p: RigidBody3D in [a, b]:
+		p.linear_velocity = Vector3.ZERO
+		p.angular_velocity = Vector3.ZERO
+	a.global_transform = Transform3D(Basis(), Vector3(0, 0.5, 0))
+	b.global_transform = Transform3D(Basis(), Vector3(2, 0.5, 0))
+	await step(5)
+	check(hand.grab(), "grab a")
+	await step(10)
+	fx.update_fx(0.1)
+	check(fx.get_glue_alpha() > 0.0 and fx.get_glue_alpha() < 0.1, "the glue fades in over glue_in_time (%.3f after 0.1 s)" % fx.get_glue_alpha())
+	check(fx.glue_preview.visible, "the preview shows while a bond is in reach")
+	for i in 10: fx.update_fx(0.2)
+	check(is_equal_approx(fx.get_glue_alpha(), 1.0), "fully in after glue_in_time")
+	cam.position.x += 1.0 # carry a flush against b: no gap left
+	await step(30)
+	fx.update_fx(0.016)
+	var det := fx.glue_preview.global_transform.basis.determinant()
+	check(not hand.get_bond_candidate().is_empty() and is_finite(det) and det != 0.0, "a touching candidate keeps the preview finite (det %f)" % det)
+
+	print("joint glue")
+	var joint: Array = []
+	hand.bonded.connect(func(_p: RigidBody3D, _o: RigidBody3D, pt: Vector3, _n: Vector3) -> void: joint.append(pt))
+	var bonded_ok := hand.bond()
+	check(bonded_ok and fx.get_joint_count() == 1, "a bond leaves one glue blob (bond %s, blobs %d)" % [bonded_ok, fx.get_joint_count()])
+	hand.release()
+	cam.position.x -= 1.0
+	var asm := bonds.body_of(a)
+	var before := asm.global_transform
+	asm.global_transform = Transform3D(Basis(Vector3.UP, 0.5), asm.global_position + Vector3(0, 0, -3))
+	await step(2)
+	fx.update_fx(0.016)
+	var blob: MeshInstance3D = fx.get_children().filter(func(n: Node) -> bool: return n != fx.glue_preview)[0]
+	var want: Vector3 = asm.global_transform * before.affine_inverse() * joint[0]
+	check(blob.global_position.distance_to(want) < 0.05, "the blob follows the build (%.3f m off)" % blob.global_position.distance_to(want))
+	check(blob.visible, "joint glue shows by default (ALWAYS)")
+	bonds.unbond(a) # behind the hand's back, as break_on_impact does
+	fx.update_fx(0.016)
+	check(fx.get_joint_count() == 0, "unbonding removes its blob")
+	bonds.bond(a, b)
+	fx.add_glue(a, b, (a.global_position + b.global_position) / 2.0, Vector3.RIGHT)
+	check(fx.get_joint_count() == 1, "add_glue places a blob for a code-made bond")
+	b.queue_free()
+	await step(1)
+	fx.update_fx(0.016)
+	check(fx.get_joint_count() == 0, "a freed part takes its blob with it")
+	var c := box(a.global_position + Vector3(0, 1.0, 0))
+	world.add_child(c)
+	bonds.bond(a, c)
+	fx.add_glue(a, c, a.global_position + Vector3(0, 0.5, 0), Vector3.UP)
+	fx.joint_visibility = UltraHandFx.JointVisibility.WHILE_HOLDING
+	fx.update_fx(0.016)
+	blob = fx.get_children().filter(func(n: Node) -> bool: return n != fx.glue_preview and not n.is_queued_for_deletion())[0]
+	check(not blob.visible, "WHILE_HOLDING hides joint glue when nothing is held")
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)
