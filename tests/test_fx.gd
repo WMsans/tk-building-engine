@@ -76,8 +76,9 @@ func _initialize() -> void:
 
 	print("blueprint sheds fx overlays")
 	var gm := mesh_of(a)
-	gm.material_overlay = StandardMaterial3D.new()
-	gm.set_meta(&"tk_fx_overlay", [null])
+	var fx_glow := StandardMaterial3D.new()
+	gm.material_overlay = fx_glow
+	gm.set_meta(&"tk_fx_overlay", [null, fx_glow]) # [the part's own, ours], as UltraHandFx writes it
 	var bp: Dictionary = hand.save_blueprint(a)
 	var copy := (bp.parts[0].scene as PackedScene).instantiate() as RigidBody3D
 	var cm := mesh_of(copy)
@@ -206,6 +207,48 @@ func _initialize() -> void:
 	fx.update_fx(0.016)
 	blob = fx.get_children().filter(func(n: Node) -> bool: return n != fx.glue_preview and not n.is_queued_for_deletion())[0]
 	check(not blob.visible, "WHILE_HOLDING hides joint glue when nothing is held")
+
+	print("review fixes")
+	fx.joint_visibility = UltraHandFx.JointVisibility.ALWAYS
+	# I1: a game's own overlay written mid-hold survives release and blueprints
+	var d := box(Vector3(0, 0.5, 0))
+	world.add_child(d)
+	await step(5)
+	mesh_of(d).material_overlay = game_overlay
+	check(hand.grab() and hand.get_held() == d, "grab d")
+	fx.update_fx(0.016)
+	var burn := StandardMaterial3D.new()
+	mesh_of(d).material_overlay = burn # the game's own write while held
+	var bpd: Dictionary = hand.save_blueprint(d)
+	var dcopy := (bpd.parts[0].scene as PackedScene).instantiate() as RigidBody3D
+	check(mesh_of(dcopy).material_overlay == burn, "a blueprint keeps the game's mid-hold overlay")
+	dcopy.free()
+	hand.release()
+	fx.update_fx(0.016)
+	check(mesh_of(d).material_overlay == burn and not mesh_of(d).has_meta(&"tk_fx_overlay"),
+		"release keeps an overlay the game wrote while it was held")
+	# I2: a reweld in one frame (count unchanged) still drops the broken pair's blob
+	var p := box(Vector3(20, 0.5, 0)); var q := box(Vector3(21, 0.5, 0)); var r := box(Vector3(22, 0.5, 0))
+	for n: Node in [p, q, r]: world.add_child(n)
+	await step(2)
+	bonds.bond(p, q)
+	fx.add_glue(p, q, Vector3(20.5, 0.5, 0), Vector3.RIGHT)
+	fx.update_fx(0.016)
+	var base := fx.get_joint_count() - 1
+	bonds.unbond(q)
+	bonds.bond(q, r) # same frame: the bond count is back where it was
+	fx.add_glue(q, r, Vector3(21.5, 0.5, 0), Vector3.RIGHT)
+	fx.update_fx(0.016)
+	check(fx.get_joint_count() == base + 1, "a reweld drops the broken pair's blob, keeps the new one (%d blobs, want %d)" % [fx.get_joint_count(), base + 1])
+	# I3: clearing the mesh slots is saved, so a game can turn the effects off
+	var off := UltraHandFx.new()
+	off.glue_mesh = null
+	off.joint_mesh = null
+	var ps := PackedScene.new()
+	ps.pack(off)
+	var back := ps.instantiate() as UltraHandFx
+	check(back.glue_mesh == null and back.joint_mesh == null, "empty glue_mesh / joint_mesh slots survive saving")
+	back.free(); off.free()
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

@@ -66,5 +66,20 @@ func _initialize() -> void:
 	await process_frame
 	check(is_equal_approx(energy(markings(s)[0]), 4.0), "the steering stick starts on, lit")
 
+	print("balloon stands on its basket")
+	var floor := StaticBody3D.new()
+	var fs := CollisionShape3D.new()
+	fs.shape = BoxShape3D.new()
+	(fs.shape as BoxShape3D).size = Vector3(10, 1, 10)
+	floor.add_child(fs)
+	world.add_child(floor)
+	floor.global_position = Vector3(100, 199.5, 100)
+	var bal_scene: String = BuildHand.DEVICES.filter(func(d: Dictionary) -> bool: return d.name == "balloon")[0].scene
+	var bal := load(bal_scene).instantiate() as RigidBody3D
+	world.add_child(bal)
+	bal.global_transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(12.0)), Vector3(100, 200.3, 100)) # set down a little crooked
+	for i in 180: await physics_frame
+	check(bal.global_basis.y.y > 0.9, "a resting balloon stays upright (up.y %.2f): its mass sits at the basket, as the old cube's did" % bal.global_basis.y.y)
+
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

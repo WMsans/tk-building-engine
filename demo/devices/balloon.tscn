@@ -12,6 +12,7 @@ size = Vector3(0.4, 0.3, 0.4)
 
 [node name="Balloon" type="RigidBody3D"]
 mass = 6
+center_of_mass_mode = 1
 
 [node name="Model" parent="." instance=ExtResource("model")]
 

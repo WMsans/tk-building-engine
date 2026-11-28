@@ -14,7 +14,7 @@ extends Node3D
 @export var target_overlay: Material = preload("res://addons/tk_build/ultra_hand_target.tres")
 
 @export_group("Glue preview")
-@export var glue_mesh: Mesh = _goo() ## 1 m tall, 1 m wide along Y (the node stretches it); UV2.x numbers the strands
+@export var glue_mesh: Mesh = preload("res://addons/tk_build/ultra_hand_goo.tres") ## a GooMesh: 1 m along Y, stretched by the node
 @export var glue_material: Material = preload("res://addons/tk_build/ultra_hand_glue.tres")
 @export var glue_radius := 0.13
 ## How far the goo runs on into each part. The default shader closes each end in a round dollop there, so
@@ -26,12 +26,12 @@ extends Node3D
 
 @export_group("Joint glue")
 enum JointVisibility { ALWAYS, WHILE_HOLDING, NEVER }
-@export var joint_mesh: Mesh = _sphere()
+@export var joint_mesh: Mesh = preload("res://addons/tk_build/ultra_hand_blob.tres")
 @export var joint_material: Material = preload("res://addons/tk_build/ultra_hand_joint.tres")
 @export var joint_size := 0.3
 @export var joint_visibility := JointVisibility.ALWAYS ## TotK's is unknown
 
-var glue_preview := MeshInstance3D.new()
+var glue_preview: MeshInstance3D ## made in _ready, so a node that never enters the tree leaks nothing
 var _glue_alpha := 0.0
 var _glue_ends := [Vector3.ZERO, Vector3.ZERO, Vector3.UP] ## from, point, normal of the last candidate
 var _joints: Array[Dictionary] = [] ## {node, a, b, local}
@@ -42,6 +42,7 @@ var _key := [] ## what the overlays were computed for: [held, target, bond count
 
 
 func _ready() -> void:
+	glue_preview = MeshInstance3D.new()
 	glue_preview.visible = false
 	add_child(glue_preview)
 	if hand:
@@ -60,8 +61,8 @@ func add_glue(a: RigidBody3D, b: RigidBody3D, point: Vector3, normal: Vector3) -
 	n.material_override = joint_material
 	add_child(n)
 	var world := Transform3D(_basis_y(normal).scaled_local(Vector3(joint_size, joint_size * 0.35, joint_size)), point)
-	_joints.append({node = n, a = a, b = b, local = hand.bonds.get_part_transform(a).affine_inverse() * world})
-	_bond_count = hand.bonds.get_bond_count()
+	_joints.append({node = n, a = a, b = b, local = hand.bonds.get_part_transform(a).affine_inverse() * world,
+		bodies = [hand.bonds.body_of(a), hand.bonds.body_of(b)]})
 
 
 func get_joint_count() -> int:
@@ -94,7 +95,8 @@ func _overlay(part: RigidBody3D, mat: Material) -> void:
 	for p: RigidBody3D in hand.bonds.get_parts(part):
 		for g: GeometryInstance3D in p.find_children("*", "GeometryInstance3D", true, false):
 			if not g.has_meta(&"tk_fx_overlay"):
-				g.set_meta(&"tk_fx_overlay", [g.material_overlay]) # wrapped: set_meta(k, null) would erase it
+				# [the part's own overlay, ours]: an array, since set_meta(k, null) would erase it
+				g.set_meta(&"tk_fx_overlay", [g.material_overlay, mat])
 			g.material_overlay = mat
 			_applied[g] = true
 
@@ -102,7 +104,9 @@ func _overlay(part: RigidBody3D, mat: Material) -> void:
 func _restore_all() -> void:
 	for g: Object in _applied:
 		if is_instance_valid(g) and g.has_meta(&"tk_fx_overlay"):
-			g.material_overlay = g.get_meta(&"tk_fx_overlay")[0]
+			var m: Array = g.get_meta(&"tk_fx_overlay")
+			if g.material_overlay == m[1]: # still ours: put the part's own back; else the game set it meanwhile
+				g.material_overlay = m[0]
 			g.remove_meta(&"tk_fx_overlay")
 	_applied.clear()
 
@@ -133,15 +137,19 @@ func _update_glue(c: Dictionary, dt: float) -> void:
 
 func _update_joints(holding: bool) -> void:
 	var count := hand.bonds.get_bond_count()
-	var recheck := count < _bond_count
+	var recount := count != _bond_count
 	_bond_count = count
-	# ponytail: polls the bond count, O(blobs) only when it drops; add a BondServer unbonded signal if it shows in a profile
+	# A blob's bond is rechecked when the bond count changes, or when either of its parts changed body (every
+	# regroup makes fresh bodies, so an unbond and a bond in the same frame still show).
+	# ponytail: two body_of calls per blob per frame; add a BondServer unbonded signal if it shows in a profile
 	var show := joint_visibility == JointVisibility.ALWAYS or (joint_visibility == JointVisibility.WHILE_HOLDING and holding)
 	for j: Dictionary in _joints.duplicate():
 		# validity first: a freed part can't even be assigned to a typed variable
 		var gone: bool = not is_instance_valid(j.a) or not is_instance_valid(j.b) \
 			or j.a.is_queued_for_deletion() or j.b.is_queued_for_deletion()
-		if not gone and recheck:
+		var bodies := [hand.bonds.body_of(j.a), hand.bonds.body_of(j.b)] if not gone else []
+		if not gone and (recount or bodies != j.bodies):
+			j.bodies = bodies
 			var pairs := hand.bonds.get_bond_pairs([j.a, j.b])
 			gone = not (pairs.has([0, 1]) or pairs.has([1, 0]))
 		if gone:
@@ -158,33 +166,3 @@ static func _basis_y(y: Vector3) -> Basis:
 	var u := y.normalized() if y.length() > 1e-6 else Vector3.UP
 	var x := u.cross(Vector3.FORWARD if absf(u.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT).normalized()
 	return Basis(x, u, x.cross(u))
-
-
-## The default glue body: a main column and `strands` thin strings, each a 1 m cylinder numbered in UV2.x
-## for the goo shader to shape (the strings are sized and placed there).
-static func _goo(strands := 2) -> ArrayMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = 0.5
-	c.bottom_radius = 0.5
-	c.height = 1.0
-	c.radial_segments = 20
-	c.rings = 24 # the shader bends it along its length
-	c.cap_top = false # open ends: the goo flares onto the surfaces and fades into them, no flat discs
-	c.cap_bottom = false
-	var a := c.get_mesh_arrays()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for s in strands + 1:
-		for i: int in a[Mesh.ARRAY_INDEX]:
-			st.set_normal(a[Mesh.ARRAY_NORMAL][i])
-			st.set_uv(a[Mesh.ARRAY_TEX_UV][i])
-			st.set_uv2(Vector2(s, 0.0))
-			st.add_vertex(a[Mesh.ARRAY_VERTEX][i])
-	return st.commit()
-
-
-static func _sphere() -> SphereMesh:
-	var m := SphereMesh.new()
-	m.radius = 0.5
-	m.height = 1.0
-	return m

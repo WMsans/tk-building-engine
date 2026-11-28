@@ -128,8 +128,10 @@ func save_blueprint(p: RigidBody3D) -> Dictionary:
 		dup.transform = Transform3D()
 		_own(dup, dup)
 		for g: GeometryInstance3D in dup.find_children("*", "GeometryInstance3D", true, false):
-			if g.has_meta(&"tk_fx_overlay"): # UltraHandFx's glow: put back what the part had
-				g.material_overlay = g.get_meta(&"tk_fx_overlay")[0]
+			if g.has_meta(&"tk_fx_overlay"): # UltraHandFx's glow ([the part's own, ours]): save the part's own
+				var m: Array = g.get_meta(&"tk_fx_overlay")
+				if g.material_overlay == m[1]:
+					g.material_overlay = m[0]
 				g.remove_meta(&"tk_fx_overlay")
 		var scene := PackedScene.new()
 		scene.pack(dup)
