@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://demo/devices/models/balloon.glb" id="model"]
+[ext_resource type="Script" path="res://addons/tk_build/devices/balloon.gd" id="device"]
+[ext_resource type="Script" path="res://demo/devices/device_glow.gd" id="glow"]
+
+[sub_resource type="SphereShape3D" id="s1"]
+radius = 0.9
+
+[sub_resource type="BoxShape3D" id="s2"]
+size = Vector3(0.4, 0.3, 0.4)
+
+[node name="Balloon" type="RigidBody3D"]
+mass = 6
+
+[node name="Model" parent="." instance=ExtResource("model")]
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 0)
+shape = SubResource("s1")
+
+[node name="Basket" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+shape = SubResource("s2")
+
+[node name="Device" type="Node" parent="."]
+script = ExtResource("device")
+active = false
+
+[node name="Glow" type="Node" parent="."]
+script = ExtResource("glow")
