@@ -35,6 +35,7 @@ public:
 	bool bond(RigidBody3D *p_a, RigidBody3D *p_b);
 	int bond_all(const Array &p_pairs); // [[a, b], ...]: many bonds, one weld per group
 	int unbond(RigidBody3D *p_part);
+	int refresh_parts(const Array &p_parts); // re-copy the shapes of parts whose collision changed into their assemblies
 	RigidBody3D *body_of(RigidBody3D *p_part) const;
 	void apply_at_part(RigidBody3D *p_body, RigidBody3D *p_part, const Vector3 &p_force); // p_body may be null: resolved with body_of
 	RigidBody3D *lead_body(RigidBody3D *p_part) const; // the build's biggest island: what the hand carries

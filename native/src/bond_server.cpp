@@ -554,6 +554,57 @@ int BondServer::unbond(RigidBody3D *p_part) {
 	return (int)nbrs.size();
 }
 
+// Re-copy the shapes of parts whose collision changed into the assembly that simulates them, one rewrite per
+// assembly however many of its parts are listed. A lone or unknown part is left alone: its own body is the truth.
+// Returns the assemblies refreshed.
+int BondServer::refresh_parts(const Array &p_parts) {
+	std::unordered_map<uint64_t, std::vector<uint64_t>> groups;
+	for (int i = 0; i < p_parts.size(); i++) {
+		RigidBody3D *b = Object::cast_to<RigidBody3D>(p_parts[i]);
+		if (!b) continue;
+		uint64_t id = b->get_instance_id();
+		auto p = parts.find(id);
+		if (p == parts.end() || !p->second.assembly || !rb(id)) continue;
+		std::vector<uint64_t> &group = groups[p->second.assembly];
+		if (std::find(group.begin(), group.end(), id) == group.end()) group.push_back(id); // twice in the list, once copied
+	}
+	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
+	for (const auto &kv : groups) {
+		RigidBody3D *a = rb(kv.first);
+		if (!a) continue;
+		const std::vector<uint64_t> &ids = kv.second;
+		RID space = ps->body_get_space(a->get_rid());
+		// Out of the space for the whole rewrite, so the compound shape is rebuilt once when it goes back in,
+		// not once per added shape.
+		ps->body_set_space(a->get_rid(), RID());
+		const Vector3 lin = a->get_linear_velocity(), ang = a->get_angular_velocity();
+		const Transform3D xform = a->get_global_transform();
+		std::vector<int32_t> stale;
+		for (int32_t o : a->get_shape_owners()) {
+			Object *owner = a->shape_owner_get_owner(o);
+			if (owner && std::find(ids.begin(), ids.end(), owner->get_instance_id()) != ids.end()) stale.push_back(o);
+		}
+		for (auto it = stale.rbegin(); it != stale.rend(); ++it) a->remove_shape_owner(*it); // last first: the indices shift
+		for (uint64_t id : ids) {
+			RigidBody3D *b = rb(id);
+			Part &p = parts[id];
+			for (int32_t o : b->get_shape_owners()) {
+				if (b->is_shape_owner_disabled(o)) continue;
+				uint32_t no = a->create_shape_owner(b); // the owner object is the part: part_from_hit() relies on it
+				a->shape_owner_set_transform(no, p.local * b->shape_owner_get_transform(o));
+				for (int i = 0; i < b->shape_owner_get_shape_count(o); i++) a->shape_owner_add_shape(no, b->shape_owner_get_shape(o, i));
+			}
+			p.aabb_ready = false; // the cached part box describes the shapes it had before
+		}
+		flush_mass(kv.first);
+		ps->body_set_space(a->get_rid(), space);
+		if (a->get_global_transform() != xform) a->set_global_transform(xform);
+		a->set_linear_velocity(lin);
+		a->set_angular_velocity(ang);
+	}
+	return (int)groups.size();
+}
+
 RigidBody3D *BondServer::body_of(RigidBody3D *p_part) const {
 	if (!p_part) return nullptr;
 	auto p = parts.find(p_part->get_instance_id());
@@ -815,6 +866,7 @@ void BondServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("bond", "a", "b"), &BondServer::bond);
 	ClassDB::bind_method(D_METHOD("bond_all", "pairs"), &BondServer::bond_all);
 	ClassDB::bind_method(D_METHOD("unbond", "part"), &BondServer::unbond);
+	ClassDB::bind_method(D_METHOD("refresh_parts", "parts"), &BondServer::refresh_parts);
 	ClassDB::bind_method(D_METHOD("body_of", "part"), &BondServer::body_of);
 	ClassDB::bind_method(D_METHOD("apply_at_part", "body", "part", "force"), &BondServer::apply_at_part);
 	ClassDB::bind_method(D_METHOD("lead_body", "part"), &BondServer::lead_body);
