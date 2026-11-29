@@ -27,6 +27,17 @@ func hub(pos: Vector3, min_deg := -180.0, max_deg := 180.0) -> RigidBody3D:
 func step(n: int) -> void:
 	for i in n: await physics_frame
 
+## Swap a part's one box for two smaller ones: the shapes an island must re-copy.
+func two_boxes(b: RigidBody3D) -> void:
+	var one := b.get_child(0) as CollisionShape3D
+	one.shape = BoxShape3D.new()
+	one.shape.size = Vector3(0.5, 0.5, 0.5)
+	var two := CollisionShape3D.new()
+	two.shape = BoxShape3D.new()
+	two.shape.size = Vector3(0.5, 0.5, 0.5)
+	two.position = Vector3(0.25, 0, 0)
+	b.add_child(two)
+
 func _initialize() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
@@ -376,6 +387,29 @@ func _initialize() -> void:
 	await step(2)
 	check(bonds.bond_all([[th, e1], [th, e2]]) == 2, "a hub between two single-part planks")
 	check(bonds.lead_body(th) == e1 and bonds.lead_body(e2) == e1, "the hand carries a plank, not the wheel between them")
+
+	print("refresh_parts keeps the hub's joint and its motor")
+	var ra := box(Vector3(0, 0.5, 46))
+	var rq := box(Vector3(1, 0.5, 46))
+	var rw := hub(Vector3(2, 1.5, 46)) # in the air: a cube resting on the floor cannot spin about a horizontal axis
+	for n in [ra, rq, rw]: world.add_child(n)
+	await step(2)
+	check(bonds.bond_all([[ra, rq], [rq, rw]]) == 2, "the pair welds and the hub hangs off it")
+	var joints_at_start := bonds.get_joint_count()
+	two_boxes(ra)
+	ra.mass = 0.5
+	check(bonds.refresh_parts([ra]) == 1, "the island around the hub is refreshed")
+	check(bonds.get_joint_count() == joints_at_start, "the joint count is unchanged")
+	check(bonds.get_joint(rw) is HingeJoint3D, "the hub is still jointed to its island")
+	var risland := bonds.body_of(ra)
+	risland.freeze = true
+	rw.sleeping = false
+	var rj := bonds.get_joint(rw)
+	rj.set_flag(HingeJoint3D.FLAG_ENABLE_MOTOR, true)
+	rj.set_param(HingeJoint3D.PARAM_MOTOR_TARGET_VELOCITY, 5.0)
+	rj.set_param(HingeJoint3D.PARAM_MOTOR_MAX_IMPULSE, 20.0)
+	await step(60)
+	check(absf(rw.angular_velocity.z) > 4.0, "the motor still turns the hub after the refresh (%.2f rad/s)" % absf(rw.angular_velocity.z))
 
 	print("PASS" if fails == 0 else "%d FAILED" % fails)
 	quit(fails)

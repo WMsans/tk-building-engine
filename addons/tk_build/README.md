@@ -31,8 +31,8 @@ Requires Godot 4.7 (the demo and tests run on Jolt Physics). Keep your player's 
 
 ```
 native/build.sh                                                     # godot-cpp on first run
-godot --headless --path . --script res://tests/test_bond.gd         # 13 checks: welding, unbonding, the caps
-godot --headless --path . --script res://tests/test_articulation.gd # 73 checks: hubs, joints, limits, lead_body, forces, contacts
+godot --headless --path . --script res://tests/test_bond.gd         # 26 checks: welding, unbonding, the caps, refreshing shapes
+godot --headless --path . --script res://tests/test_articulation.gd # 78 checks: hubs, joints, limits, lead_body, forces, contacts
 godot --headless --path . --script res://tests/test_devices.gd      # 8 checks: wheel, fan, stabilizer
 godot --headless --path . --script res://tests/test_devices_more.gd # 32 checks: the rest of the Zonai set
 godot --headless --path . --script res://tests/test_ultra_hand.gd   # 17 behaviour checks
@@ -57,6 +57,9 @@ collision shapes:
   owner object *is* the part.
 - Unbonding dissolves the assembly and regroups what is still connected. Each piece keeps the velocity its
   point had, so a spinning build that breaks flies apart correctly.
+- A part whose shapes or mass changed while welded is re-copied by `refresh_parts([part, ...])`: one rewrite per
+  island however many of its parts are listed, mass and centre of mass recomputed, velocity and spin kept. It
+  returns the number of islands refreshed. A lone part refreshes nothing: its own body is already current.
 - Assemblies are filled while **outside** the scene tree, so the engine builds the compound once per weld
   instead of once per shape. `bond_all()` adds any number of bonds and welds each group once (union-find
   for the cap).
